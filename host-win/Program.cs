@@ -88,6 +88,13 @@ namespace PptReviewHost
 
     internal sealed class ReviewForm : Form
     {
+        private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+        private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+        private const int DWMWCP_ROUND = 2;
+
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
         private readonly string _uiDir;
         private readonly WebView2 _webView;
         private readonly int _autoCloseMs;
@@ -99,11 +106,28 @@ namespace PptReviewHost
             _uiDir = uiDir;
             _autoCloseMs = autoCloseMs;
 
+            float dpiScale = 1.0f;
+            try
+            {
+                using (Graphics g = CreateGraphics())
+                {
+                    if (g.DpiX > 0) dpiScale = g.DpiX / 96.0f;
+                }
+            }
+            catch { }
+
             Text = title;
-            Width = Math.Max(420, width);
-            Height = Math.Max(480, height);
-            MinimumSize = new Size(340, 420);
+            Width = (int)Math.Round(Math.Max(420, width) * dpiScale);
+            Height = (int)Math.Round(Math.Max(480, height) * dpiScale);
+            MinimumSize = new Size((int)Math.Round(360 * dpiScale), (int)Math.Round(440 * dpiScale));
             StartPosition = FormStartPosition.CenterScreen;
+            BackColor = Color.FromArgb(245, 245, 247);
+
+            try
+            {
+                Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+            }
+            catch { }
 
             _webView = new WebView2
             {
@@ -113,6 +137,17 @@ namespace PptReviewHost
 
             Load += OnFormLoad;
             FormClosed += OnFormClosed;
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            try
+            {
+                int pref = DWMWCP_ROUND;
+                DwmSetWindowAttribute(Handle, DWMWA_WINDOW_CORNER_PREFERENCE, ref pref, sizeof(int));
+            }
+            catch { }
         }
 
         private async void OnFormLoad(object sender, EventArgs e)

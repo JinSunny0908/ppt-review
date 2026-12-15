@@ -134,13 +134,15 @@
 
     if (zoom === 'fit') {
       el.stageScroll.classList.remove('is-zoomed')
-      const availW = Math.max(120, el.stageScroll.clientWidth - 2)
+      const cs = getComputedStyle(el.stageScroll)
+      const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0)
+      const padY = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0)
+      const availW = Math.max(120, el.stageScroll.clientWidth - padX - 2)
       let maxH
       if (isWide) {
-        maxH = Math.max(160, el.stageScroll.clientHeight - 2)
+        maxH = Math.max(160, el.stageScroll.clientHeight - padY - 2)
       } else {
-        // Stacked sidebar mode: cap slide height to ~54% of viewport so filmstrip & comments remain reachable
-        maxH = Math.max(180, Math.floor(window.innerHeight * 0.54))
+        maxH = Math.max(180, Math.floor(window.innerHeight * 0.54) - padY)
       }
       const fitW = Math.floor(Math.min(availW, maxH * aspect))
       el.stageCanvas.style.width = `${Math.max(120, fitW)}px`
