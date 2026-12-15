@@ -1,5 +1,7 @@
 # ppt-review
 
+**简体中文** | [English](./README.en.md)
+
 **严格 0 端口**的本地 PPT 视觉审阅与 AI 改稿协作套件：在侧边栏或独立原生桌面窗口中渲染每页幻灯片，支持**单击打点、拖动框选、整页批注**，自动识别命中的 `officecli` 元素路径并实时写入同目录 `.ppt-comments.json`，通过 **标准 `stdio` MCP Server** 与 **独立 CLI** 覆盖 **Codex、OpenCode、Antigravity、Orca、Claude Code、Cursor** 等任意 AI 平台。
 
 ---
