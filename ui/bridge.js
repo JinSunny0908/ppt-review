@@ -1,11 +1,23 @@
 (() => {
   'use strict'
 
+  function sanitizeJson(value) {
+    if (value === undefined) return undefined
+    return JSON.parse(JSON.stringify(value))
+  }
+
   function createOrcaBridge() {
     return {
       host: 'orca',
       request(name, input, options) {
-        return window.orca.plugin.request(name, input, options)
+        const cleanInput = sanitizeJson(input)
+        if (options !== undefined) {
+          return window.orca.plugin.request(name, cleanInput, options)
+        }
+        if (cleanInput !== undefined) {
+          return window.orca.plugin.request(name, cleanInput)
+        }
+        return window.orca.plugin.request(name)
       },
       on(event, handler) {
         return window.orca.plugin.on(event, handler)

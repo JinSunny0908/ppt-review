@@ -127,9 +127,25 @@ export function writeCommentsDoc(doc: PptCommentsDocument): PptCommentsDocument 
   }
   const dir = path.dirname(next.commentsPath)
   fs.mkdirSync(dir, { recursive: true })
+  const serialized = JSON.stringify(next, null, 2) + '\n'
   const tmpPath = `${next.commentsPath}.tmp-${process.pid}-${Date.now()}`
-  fs.writeFileSync(tmpPath, JSON.stringify(next, null, 2) + '\n', 'utf8')
-  fs.renameSync(tmpPath, next.commentsPath)
+  fs.writeFileSync(tmpPath, serialized, 'utf8')
+  try {
+    fs.renameSync(tmpPath, next.commentsPath)
+  } catch (err: any) {
+    // On Windows, fs.watch / antivirus / Explorer can momentarily lock the target file during atomic rename.
+    if (err && (err.code === 'EPERM' || err.code === 'EBUSY' || err.code === 'EACCES')) {
+      fs.writeFileSync(next.commentsPath, serialized, 'utf8')
+      try {
+        fs.rmSync(tmpPath, { force: true })
+      } catch {}
+    } else {
+      try {
+        fs.rmSync(tmpPath, { force: true })
+      } catch {}
+      throw err
+    }
+  }
   return next
 }
 

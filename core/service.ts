@@ -96,9 +96,24 @@ export function createFileStorageAdapter(filePath?: string): StorageAdapter {
 
   function writeAll(data: Record<string, unknown>): void {
     fs.mkdirSync(path.dirname(target), { recursive: true })
+    const serialized = JSON.stringify(data, null, 2) + '\n'
     const tmp = `${target}.tmp-${process.pid}-${Date.now()}`
-    fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', 'utf8')
-    fs.renameSync(tmp, target)
+    fs.writeFileSync(tmp, serialized, 'utf8')
+    try {
+      fs.renameSync(tmp, target)
+    } catch (err: any) {
+      if (err && (err.code === 'EPERM' || err.code === 'EBUSY' || err.code === 'EACCES')) {
+        fs.writeFileSync(target, serialized, 'utf8')
+        try {
+          fs.rmSync(tmp, { force: true })
+        } catch {}
+      } else {
+        try {
+          fs.rmSync(tmp, { force: true })
+        } catch {}
+        throw err
+      }
+    }
   }
 
   return {

@@ -757,6 +757,7 @@
     }
 
     el.composerText.value = ''
+    el.composer.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
     el.composerText.focus()
   }
 
@@ -911,19 +912,21 @@
       el.composerText.focus()
       return
     }
+    const payload = {
+      deckPath: state.deck.deckPath,
+      slide: state.currentSlide,
+      kind: state.draft.kind,
+      category: state.category,
+      text
+    }
+    if (typeof state.draft.x === 'number') payload.x = state.draft.x
+    if (typeof state.draft.y === 'number') payload.y = state.draft.y
+    if (typeof state.draft.w === 'number') payload.w = state.draft.w
+    if (typeof state.draft.h === 'number') payload.h = state.draft.h
+    if (state.draft.target) payload.target = state.draft.target
+
     try {
-      const res = await bridge.request('comments.add', {
-        deckPath: state.deck.deckPath,
-        slide: state.currentSlide,
-        kind: state.draft.kind,
-        x: state.draft.x,
-        y: state.draft.y,
-        w: state.draft.w,
-        h: state.draft.h,
-        category: state.category,
-        text,
-        target: state.draft.target || undefined
-      })
+      const res = await bridge.request('comments.add', payload)
       state.deck.commentsDoc = res.commentsDoc
       state.selectedCommentId = res.addedId
       closeComposer()
@@ -933,7 +936,9 @@
       renderCommentsList()
       showToast(`已写入批注 ${res.addedId} 到本地 JSON`)
     } catch (err) {
-      showToast(`保存批注失败：${err.message || err}`, 3200)
+      console.error('[ppt-review] comments.add failed:', err)
+      const detail = err && err.code ? `${err.code}: ${err.message || err}` : (err && err.message) || String(err)
+      showToast(`保存批注失败：${detail}`, 4500)
     }
   }
 
