@@ -1,0 +1,17 @@
+# Local vendor binaries (third-party officecli & Microsoft WebView2 DLLs)
+vendor/
+
+# Compiled desktop host artifacts
+host-win/dist/
+
+# Dependencies & runtime caches
+node_modules/
+.orca/
+*.tmp-*
+*.log
+.DS_Store
+Thumbs.db
+
+# User review files
+*.ppt-comments.json
+state.json

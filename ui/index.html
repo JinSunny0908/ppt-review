@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PPT 审阅批注</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div id="app" class="app">
+      <header class="topbar">
+        <div class="topbar-row">
+          <div class="brand">
+            <span class="brand-dot" aria-hidden="true"></span>
+            <span class="brand-title">PPT 审阅批注</span>
+            <span class="badge-zero" title="通过 Orca 本地 IPC 与 Worker 通信，不开启任何本地端口">0 端口</span>
+          </div>
+          <div class="topbar-actions">
+            <select id="engine-select" class="select select-engine" title="切换渲染引擎：officecli 极速无锁；PowerPoint 原厂 COM 渲染">
+              <option value="officecli">officecli</option>
+              <option value="powerpoint-com">PowerPoint</option>
+            </select>
+            <button id="btn-pick-file" class="btn btn-sm" title="选择本地 .pptx / .ppt 文件">打开</button>
+            <button id="btn-pick-folder" class="btn btn-sm btn-ghost" title="打开已渲染的幻灯片图片文件夹">图集</button>
+            <button id="btn-rerender" class="btn btn-sm btn-ghost" title="重新渲染当前 PPT (R)" disabled>
+              <span class="stale-dot" id="stale-dot" hidden></span>
+              重渲染
+            </button>
+          </div>
+        </div>
+
+        <div class="deck-bar">
+          <select id="deck-select" class="select" aria-label="选择演示文稿">
+            <option value="">正在扫描工作区 PPT...</option>
+          </select>
+          <button id="btn-toggle-path" class="btn btn-sm btn-ghost" title="手动输入路径">路径</button>
+        </div>
+
+        <form id="path-form" class="path-form" hidden>
+          <input
+            id="path-input"
+            class="input"
+            type="text"
+            placeholder="粘贴本地 .pptx 文件路径或图片文件夹路径，回车加载"
+            autocomplete="off"
+          />
+          <button type="submit" class="btn btn-sm btn-primary">加载</button>
+        </form>
+
+        <div id="json-bar" class="json-bar" hidden>
+          <div class="json-info" id="json-path-label" title=""></div>
+          <div class="json-actions">
+            <button id="btn-copy-json-path" class="btn btn-xs btn-ghost" title="复制批注 JSON 绝对路径">复制路径</button>
+            <button id="btn-reveal-json" class="btn btn-xs btn-ghost" title="在资源管理器中定位">定位</button>
+            <button id="btn-copy-ai" class="btn btn-xs btn-primary" title="复制给 AI 的完整修改指令（含 PPT 路径、JSON 路径与全部待处理批注）">
+              复制给 AI <span id="ai-open-badge" class="pill-count">0</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main class="main">
+        <section id="empty-state" class="empty-state">
+          <div class="empty-icon">📑</div>
+          <h2>打开一个 PPT 开始视觉批注</h2>
+          <p>
+            点击幻灯片任意位置<strong>打点</strong>，或按住拖动<strong>框选区域</strong>写评论。<br />
+            评论自动保存到同目录 <code>.ppt-comments.json</code>，AI 直接读取即可精准改稿。
+          </p>
+          <div class="empty-actions">
+            <button id="btn-empty-pick" class="btn btn-primary">选择本地 PPTX</button>
+            <button id="btn-empty-rescan" class="btn">重新扫描工作区</button>
+          </div>
+          <div id="empty-deck-list" class="quick-deck-list"></div>
+        </section>
+
+        <section id="loading-state" class="loading-state" hidden>
+          <div class="spinner"></div>
+          <div id="loading-text" class="loading-text">正在通过本机 PowerPoint 渲染幻灯片…</div>
+          <div class="loading-sub">首次渲染会同时提取每页文本框坐标，之后秒开缓存</div>
+        </section>
+
+        <section id="workspace-view" class="workspace-view" hidden>
+          <div class="stage-pane">
+            <div class="stage-toolbar">
+              <div class="nav-group">
+                <button id="btn-prev" class="btn btn-xs" title="上一页 (←)">◀</button>
+                <span id="slide-counter" class="slide-counter">1 / 1</span>
+                <button id="btn-next" class="btn btn-xs" title="下一页 (→)">▶</button>
+              </div>
+              <div class="stage-tools">
+                <button id="btn-add-slide-note" class="btn btn-xs" title="给当前整页添加一条不带坐标的批注">+ 整页批注</button>
+                <button id="btn-zoom" class="btn btn-xs btn-ghost" title="切换缩放：适配 / 100% / 150% / 200%">适配</button>
+                <label class="toggle-resolved" title="在画面上显示已解决的批注">
+                  <input id="chk-show-resolved" type="checkbox" checked />
+                  <span>已解决</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="stage-hint">
+              <span id="slide-title-label" class="slide-title-label"></span>
+              <span class="hint-tip">单击打点 · 拖动框选</span>
+            </div>
+
+            <div id="stage-scroll" class="stage-scroll">
+              <div id="stage-canvas" class="stage-canvas">
+                <img id="slide-img" class="slide-img" alt="当前幻灯片预览" draggable="false" hidden />
+                <div id="slide-html-host" class="slide-html-host" hidden></div>
+                <div id="shape-hover" class="shape-hover" hidden>
+                  <span id="shape-hover-label" class="shape-hover-label"></span>
+                </div>
+                <div id="draft-box" class="draft-box" hidden></div>
+                <div id="draft-pin" class="draft-pin" hidden>+</div>
+                <div id="markers-layer" class="markers-layer"></div>
+              </div>
+            </div>
+
+            <div id="filmstrip" class="filmstrip" aria-label="幻灯片缩略图列表"></div>
+          </div>
+
+          <aside class="comments-pane">
+            <form id="composer" class="composer" hidden>
+              <div class="composer-head">
+                <span id="composer-loc" class="composer-loc">📍 (50%, 50%)</span>
+                <span id="composer-target" class="composer-target" hidden></span>
+                <button type="button" id="btn-composer-close" class="icon-close" title="取消 (Esc)">×</button>
+              </div>
+              <div id="category-chips" class="category-chips">
+                <button type="button" class="chip active" data-cat="排版">排版</button>
+                <button type="button" class="chip" data-cat="文案">文案</button>
+                <button type="button" class="chip" data-cat="视觉">视觉</button>
+                <button type="button" class="chip" data-cat="数据">数据</button>
+                <button type="button" class="chip" data-cat="删减">删减</button>
+                <button type="button" class="chip" data-cat="其他">其他</button>
+              </div>
+              <textarea
+                id="composer-text"
+                class="textarea"
+                rows="2"
+                placeholder="输入修改意见，例如：标题字号加大到 28pt，右侧图表改浅蓝配色… (Ctrl+Enter 保存)"
+              ></textarea>
+              <div class="composer-foot">
+                <span class="shortcut-hint">Ctrl+Enter 保存 · Esc 取消</span>
+                <div class="composer-btns">
+                  <button type="button" id="btn-composer-cancel" class="btn btn-xs btn-ghost">取消</button>
+                  <button type="submit" class="btn btn-xs btn-primary">保存批注</button>
+                </div>
+              </div>
+            </form>
+
+            <section class="comments-section">
+              <div class="comments-header">
+                <div class="tabs">
+                  <button id="tab-current" class="tab active" data-scope="current">
+                    本页批注 <span id="count-current" class="tab-badge">0</span>
+                  </button>
+                  <button id="tab-all" class="tab" data-scope="all">
+                    全部批注 <span id="count-all" class="tab-badge">0</span>
+                  </button>
+                </div>
+                <button id="btn-clear-resolved" class="btn btn-xs btn-ghost" hidden>清理已解决</button>
+              </div>
+              <div id="comments-list" class="comments-list"></div>
+            </section>
+          </aside>
+        </section>
+      </main>
+
+      <div id="toast" class="toast" hidden></div>
+    </div>
+
+    <script src="./bridge.js"></script>
+    <script src="./main.js"></script>
+  </body>
+</html>

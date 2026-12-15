@@ -1,0 +1,24 @@
+{
+  "name": "ppt-review",
+  "version": "0.2.0",
+  "license": "MIT",
+  "type": "module",
+  "description": "Zero-port local PPT visual review & annotation suite for AI coding agents (Shared Core + Standalone WebView2 CLI + stdio MCP Server + Orca Sidebar Plugin)",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/JinSunny0908/ppt-review.git"
+  },
+  "bin": {
+    "ppt-review": "./cli/index.ts",
+    "ppt-review-mcp": "./mcp/server.ts"
+  },
+  "scripts": {
+    "test": "node --test core/core.test.ts mcp/mcp.test.ts",
+    "build-host": "powershell -NoProfile -ExecutionPolicy Bypass -File host-win/build.ps1",
+    "setup": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/setup.ps1",
+    "sync-orca": "node scripts/sync-orca-plugin.mjs"
+  },
+  "engines": {
+    "node": ">=22.6.0"
+  }
+}

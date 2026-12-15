@@ -1,0 +1,31 @@
+{
+  "manifestVersion": 2,
+  "id": "ppt-review",
+  "name": "PPT 审阅批注",
+  "version": "0.2.0",
+  "description": "零端口本地 PPT 审阅插件：在 Orca 侧边栏渲染每页幻灯片，支持点选打点与框选批注，实时保存到本地 JSON 供 AI 直接读取修改 PPT。",
+  "engines": {
+    "orca": ">=1.4.246"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "ppt-review",
+        "title": "PPT 审阅",
+        "icon": "layers",
+        "entry": "panel/index.html"
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "storage:own"
+    }
+  ]
+}
