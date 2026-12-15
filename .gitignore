@@ -1,8 +1,10 @@
 # Local vendor binaries (third-party officecli & Microsoft WebView2 DLLs)
 vendor/
 
-# Compiled desktop host artifacts
+# Compiled desktop host & installer release artifacts
 host-win/dist/
+release/
+installer-win/app.ico
 
 # Dependencies & runtime caches
 node_modules/

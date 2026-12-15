@@ -78,6 +78,12 @@ ppt-review doctor
 npm test
 ```
 
+### 打包 Apple 风格 Win x86 单文件安装包（`.exe`）
+```powershell
+npm run build-installer
+# 生成单文件 PE32 (Win x86) 安装包：release/ppt-review-setup-x86.exe
+```
+
 ---
 
 ## 使用方式

@@ -80,6 +80,12 @@ ppt-review doctor
 npm test
 ```
 
+### Build Single-File Apple-Style Win x86 Installer (`.exe`)
+```powershell
+npm run build-installer
+# Outputs single-file PE32 (Win x86) installer: release/ppt-review-setup-x86.exe
+```
+
 ---
 
 ## Usage
