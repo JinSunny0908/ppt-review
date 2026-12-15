@@ -93,6 +93,7 @@ namespace PptReviewInstaller
         {
             string screenshotOut = null;
             string silentDir = null;
+            string guiTestDir = null;
             bool noSystemChanges = false;
 
             for (int i = 0; i < args.Length; i++)
@@ -104,6 +105,10 @@ namespace PptReviewInstaller
                 else if (args[i] == "--silent-install" && i + 1 < args.Length)
                 {
                     silentDir = args[++i];
+                }
+                else if (args[i] == "--test-gui-install" && i + 1 < args.Length)
+                {
+                    guiTestDir = args[++i];
                 }
                 else if (args[i] == "--no-system-changes")
                 {
@@ -135,7 +140,7 @@ namespace PptReviewInstaller
 
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            var form = new InstallerForm(screenshotOut);
+            var form = new InstallerForm(screenshotOut, guiTestDir);
             Application.Run(form);
             return form.ExitCode;
         }
@@ -161,12 +166,14 @@ namespace PptReviewInstaller
         private readonly WebView2 _webView;
         private readonly JavaScriptSerializer _json = new JavaScriptSerializer { MaxJsonLength = 8 * 1024 * 1024 };
         private readonly string _screenshotOut;
+        private readonly string _guiTestDir;
         private bool _ready;
         public int ExitCode { get; private set; }
 
-        public InstallerForm(string screenshotOut)
+        public InstallerForm(string screenshotOut, string guiTestDir)
         {
             _screenshotOut = screenshotOut;
+            _guiTestDir = guiTestDir;
             Text = "安装 PPT 审阅批注";
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.CenterScreen;
@@ -253,21 +260,36 @@ namespace PptReviewInstaller
 
         private void PostJson(object payload)
         {
-            if (!_ready || IsDisposed || _webView.CoreWebView2 == null) return;
+            if (!_ready || IsDisposed || !IsHandleCreated) return;
             string json = _json.Serialize(payload);
             if (InvokeRequired)
             {
-                BeginInvoke((Action)(() =>
+                try
                 {
-                    if (_ready && !IsDisposed && _webView.CoreWebView2 != null)
+                    BeginInvoke((Action)(() =>
                     {
-                        _webView.CoreWebView2.PostWebMessageAsJson(json);
-                    }
-                }));
+                        try
+                        {
+                            if (_ready && !IsDisposed && _webView.CoreWebView2 != null)
+                            {
+                                _webView.CoreWebView2.PostWebMessageAsJson(json);
+                            }
+                        }
+                        catch { }
+                    }));
+                }
+                catch { }
             }
             else
             {
-                _webView.CoreWebView2.PostWebMessageAsJson(json);
+                try
+                {
+                    if (_webView.CoreWebView2 != null)
+                    {
+                        _webView.CoreWebView2.PostWebMessageAsJson(json);
+                    }
+                }
+                catch { }
             }
         }
 
@@ -300,7 +322,11 @@ namespace PptReviewInstaller
                     hasEmbeddedOfficeCli = InstallEngine.PayloadContainsOfficeCli()
                 });
 
-                if (!string.IsNullOrEmpty(_screenshotOut))
+                if (!string.IsNullOrEmpty(_guiTestDir))
+                {
+                    StartInstallAsync(_guiTestDir, false, false, false, false, true);
+                }
+                else if (!string.IsNullOrEmpty(_screenshotOut))
                 {
                     var timer = new System.Windows.Forms.Timer { Interval = 700 };
                     timer.Tick += async (ts, te) =>
@@ -372,41 +398,7 @@ namespace PptReviewInstaller
                 bool installCliMcp = !msg.ContainsKey("installCliMcp") || Convert.ToBoolean(msg["installCliMcp"]);
                 bool syncOrca = !msg.ContainsKey("syncOrca") || Convert.ToBoolean(msg["syncOrca"]);
 
-                ThreadPool.QueueUserWorkItem(_ =>
-                {
-                    try
-                    {
-                        var engine = new InstallEngine();
-                        string launcherExe = engine.Execute(
-                            installDir,
-                            createShortcuts,
-                            installCliMcp,
-                            syncOrca,
-                            true,
-                            (step, status, percent, detail) =>
-                            {
-                                PostJson(new
-                                {
-                                    type = "install.progress",
-                                    step = step,
-                                    status = status,
-                                    percent = percent,
-                                    detail = detail
-                                });
-                            }
-                        );
-                        PostJson(new
-                        {
-                            type = "install.done",
-                            installDir = Path.GetFullPath(installDir),
-                            launcherExe = launcherExe
-                        });
-                    }
-                    catch (Exception ex)
-                    {
-                        PostJson(new { type = "install.error", message = ex.Message });
-                    }
-                });
+                StartInstallAsync(installDir, createShortcuts, installCliMcp, syncOrca, true, false);
             }
             else if (type == "app.launch")
             {
@@ -421,6 +413,61 @@ namespace PptReviewInstaller
                 catch { }
                 Close();
             }
+        }
+
+        private void StartInstallAsync(
+            string installDir,
+            bool createShortcuts,
+            bool installCliMcp,
+            bool syncOrca,
+            bool registerUninstall,
+            bool closeWhenDone)
+        {
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                try
+                {
+                    var engine = new InstallEngine();
+                    string launcherExe = engine.Execute(
+                        installDir,
+                        createShortcuts,
+                        installCliMcp,
+                        syncOrca,
+                        registerUninstall,
+                        (step, status, percent, detail) =>
+                        {
+                            PostJson(new
+                            {
+                                type = "install.progress",
+                                step = step,
+                                status = status,
+                                percent = percent,
+                                detail = detail
+                            });
+                        }
+                    );
+                    PostJson(new
+                    {
+                        type = "install.done",
+                        installDir = Path.GetFullPath(installDir),
+                        launcherExe = launcherExe
+                    });
+                    if (closeWhenDone)
+                    {
+                        Thread.Sleep(500);
+                        BeginInvoke((Action)(() => Close()));
+                    }
+                }
+                catch (Exception ex)
+                {
+                    ExitCode = 1;
+                    PostJson(new { type = "install.error", message = ex.Message });
+                    if (closeWhenDone)
+                    {
+                        BeginInvoke((Action)(() => Close()));
+                    }
+                }
+            });
         }
 
         private static string ReadEmbeddedText(string name)
