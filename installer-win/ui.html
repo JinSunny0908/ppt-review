@@ -705,7 +705,7 @@
             <div class="hero-meta">
               <h1>PPT 审阅批注</h1>
               <div class="hero-sub">
-                <span class="meta-chip">v0.2.0 · Win x86</span>
+                <span class="meta-chip">v0.3.0 · Win x86</span>
                 <span class="meta-chip zero">严格 0 端口</span>
                 <span class="meta-chip" id="chip-officecli">内嵌 officecli</span>
               </div>
@@ -755,6 +755,17 @@
                 <span class="switch-track"><span class="switch-thumb"></span></span>
               </span>
             </label>
+
+            <label class="opt-row">
+              <div>
+                <div class="opt-title">正版 PowerPoint 顶部插件与轻量后台助手</div>
+                <div class="opt-desc">在正版 PPT「开始 / 审阅」新增极简「AI 审阅」按钮并配置托盘自动刷新（免管理员）</div>
+              </div>
+              <span class="switch">
+                <input id="opt-office" type="checkbox" checked />
+                <span class="switch-track"><span class="switch-thumb"></span></span>
+              </span>
+            </label>
           </div>
 
           <div id="err-step1" class="error-banner"></div>
@@ -791,8 +802,13 @@
                 <span>同步 Orca 侧边栏插件</span>
                 <span class="task-detail" id="det-orca"></span>
               </div>
-              <div class="task-item" data-step="register">
+              <div class="task-item" data-step="office">
                 <span class="task-icon">5</span>
+                <span>安装正版 PowerPoint 顶部按钮与后台助手</span>
+                <span class="task-detail" id="det-office"></span>
+              </div>
+              <div class="task-item" data-step="register">
+                <span class="task-icon">6</span>
                 <span>注册 Windows 应用与卸载入口</span>
                 <span class="task-detail" id="det-register"></span>
               </div>
@@ -811,7 +827,7 @@
             </div>
             <h2>安装已完成</h2>
             <p class="done-sub">
-              PPT 审阅批注已就绪。可在独立桌面窗或 Orca 侧边栏中打点批注，并通过 stdio MCP 接入任意 AI 平台。
+              PPT 审阅批注 v0.3.0 已就绪（支持滚轮翻页、自动刷新、前后拉帘对比与正版 PowerPoint 顶部菜单按钮）。
             </p>
             <div class="card done-summary">
               <div class="done-row">
@@ -927,7 +943,8 @@
             installDir: state.installDir,
             createShortcuts: $('opt-shortcuts').checked,
             installCliMcp: $('opt-cli-mcp').checked,
-            syncOrca: $('opt-orca').checked
+            syncOrca: $('opt-orca').checked,
+            installOffice: $('opt-office').checked
           })
         })
 

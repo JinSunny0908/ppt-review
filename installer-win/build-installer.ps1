@@ -64,6 +64,12 @@ New-Item -ItemType Directory -Force $stageDir | Out-Null
 foreach ($sub in @("core", "ui", "cli", "mcp", "orca-plugin", "scripts")) {
   Copy-Item (Join-Path $root $sub) (Join-Path $stageDir $sub) -Recurse -Force
 }
+# Include lightweight Office PowerPoint Ribbon Add-in & Tray Companion source/installers
+$officeStage = Join-Path $stageDir "office-addin"
+New-Item -ItemType Directory -Force -Path $officeStage | Out-Null
+Get-ChildItem (Join-Path $root "office-addin") -File | ForEach-Object {
+  Copy-Item $_.FullName $officeStage -Force
+}
 Copy-Item (Join-Path $root "package.json") $stageDir -Force
 Copy-Item (Join-Path $root "README.md") $stageDir -Force
 Copy-Item (Join-Path $root "README.en.md") $stageDir -Force

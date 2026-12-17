@@ -46,7 +46,7 @@ namespace PptReviewInstaller
         private static string ExtractWebView2Runtime()
         {
             string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            string dir = Path.Combine(localAppData, "ppt-review", "installer-runtime-x86-v020");
+            string dir = Path.Combine(localAppData, "ppt-review", "installer-runtime-x86-v030");
             Directory.CreateDirectory(dir);
 
             string[] files = new[]
@@ -127,6 +127,7 @@ namespace PptReviewInstaller
                         !noSystemChanges,
                         !noSystemChanges,
                         !noSystemChanges,
+                        !noSystemChanges,
                         delegate { }
                     );
                     return 0;
@@ -186,7 +187,7 @@ namespace PptReviewInstaller
                 }
             }
             catch { }
-            ClientSize = new Size((int)Math.Round(660 * dpiScale), (int)Math.Round(550 * dpiScale));
+            ClientSize = new Size((int)Math.Round(660 * dpiScale), (int)Math.Round(608 * dpiScale));
             BackColor = Color.FromArgb(245, 245, 247);
 
             try
@@ -324,7 +325,7 @@ namespace PptReviewInstaller
 
                 if (!string.IsNullOrEmpty(_guiTestDir))
                 {
-                    StartInstallAsync(_guiTestDir, false, false, false, false, true);
+                    StartInstallAsync(_guiTestDir, false, false, false, false, false, true);
                 }
                 else if (!string.IsNullOrEmpty(_screenshotOut))
                 {
@@ -397,8 +398,9 @@ namespace PptReviewInstaller
                 bool createShortcuts = !msg.ContainsKey("createShortcuts") || Convert.ToBoolean(msg["createShortcuts"]);
                 bool installCliMcp = !msg.ContainsKey("installCliMcp") || Convert.ToBoolean(msg["installCliMcp"]);
                 bool syncOrca = !msg.ContainsKey("syncOrca") || Convert.ToBoolean(msg["syncOrca"]);
+                bool installOffice = !msg.ContainsKey("installOffice") || Convert.ToBoolean(msg["installOffice"]);
 
-                StartInstallAsync(installDir, createShortcuts, installCliMcp, syncOrca, true, false);
+                StartInstallAsync(installDir, createShortcuts, installCliMcp, syncOrca, installOffice, true, false);
             }
             else if (type == "app.launch")
             {
@@ -420,6 +422,7 @@ namespace PptReviewInstaller
             bool createShortcuts,
             bool installCliMcp,
             bool syncOrca,
+            bool installOffice,
             bool registerUninstall,
             bool closeWhenDone)
         {
@@ -433,6 +436,7 @@ namespace PptReviewInstaller
                         createShortcuts,
                         installCliMcp,
                         syncOrca,
+                        installOffice,
                         registerUninstall,
                         (step, status, percent, detail) =>
                         {
@@ -539,6 +543,7 @@ namespace PptReviewInstaller
             bool createShortcuts,
             bool installCliMcp,
             bool syncOrca,
+            bool installOffice,
             bool registerUninstall,
             Action<string, string, int, string> onProgress)
         {
@@ -619,7 +624,7 @@ namespace PptReviewInstaller
             // Step 4: Sync Orca sidebar plugin
             if (syncOrca)
             {
-                onProgress("orca", "running", 90, "同步插件…");
+                onProgress("orca", "running", 86, "同步插件…");
                 string nodeExe = FindNode();
                 string syncScript = Path.Combine(root, "scripts", "sync-orca-plugin.mjs");
                 if (!string.IsNullOrEmpty(nodeExe) && File.Exists(syncScript))
@@ -636,22 +641,67 @@ namespace PptReviewInstaller
                     {
                         p.WaitForExit(15000);
                     }
-                    onProgress("orca", "done", 94, "~/.orca/plugins");
+                    onProgress("orca", "done", 90, "~/.orca/plugins");
                 }
                 else
                 {
-                    onProgress("orca", "skip", 94, "需安装 Node.js");
+                    onProgress("orca", "skip", 90, "需安装 Node.js");
                 }
             }
             else
             {
-                onProgress("orca", "skip", 94, "已跳过");
+                onProgress("orca", "skip", 90, "已跳过");
             }
 
-            // Step 5: Uninstaller + Windows Apps registration
+            // Step 5: Official PowerPoint Ribbon Add-in + Lightweight Tray Companion
+            if (installOffice)
+            {
+                onProgress("office", "running", 92, "注册 PPT 菜单栏…");
+                string officeScript = Path.Combine(root, "office-addin", "install.ps1");
+                if (File.Exists(officeScript))
+                {
+                    try
+                    {
+                        var psi = new ProcessStartInfo
+                        {
+                            FileName = "powershell.exe",
+                            Arguments = "-NoProfile -ExecutionPolicy Bypass -File \"" + officeScript + "\"",
+                            WorkingDirectory = root,
+                            UseShellExecute = false,
+                            CreateNoWindow = true
+                        };
+                        using (Process p = Process.Start(psi))
+                        {
+                            p.WaitForExit(35000);
+                            if (p.ExitCode == 0)
+                            {
+                                onProgress("office", "done", 96, "PPT 顶部按钮 + 托盘");
+                            }
+                            else
+                            {
+                                onProgress("office", "skip", 96, "未检测到 Office");
+                            }
+                        }
+                    }
+                    catch
+                    {
+                        onProgress("office", "skip", 96, "跳过 Office 注册");
+                    }
+                }
+                else
+                {
+                    onProgress("office", "skip", 96, "已跳过");
+                }
+            }
+            else
+            {
+                onProgress("office", "skip", 96, "已跳过");
+            }
+
+            // Step 6: Uninstaller + Windows Apps registration
             if (registerUninstall)
             {
-                onProgress("register", "running", 96, "写入卸载信息");
+                onProgress("register", "running", 98, "写入卸载信息");
                 string uninstallCmd = Path.Combine(root, "uninstall.cmd");
                 WriteUninstaller(root, uninstallCmd);
                 RegisterUninstallEntry(root, iconPath, uninstallCmd);
@@ -753,6 +803,7 @@ namespace PptReviewInstaller
                 "rmdir /s /q \"%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\PPT 审阅批注\" 2>nul\r\n" +
                 "del /f /q \"%USERPROFILE%\\.local\\bin\\ppt-review.cmd\" 2>nul\r\n" +
                 "del /f /q \"%USERPROFILE%\\.local\\bin\\ppt-review-mcp.cmd\" 2>nul\r\n" +
+                "if exist \"" + installDir + "\\office-addin\\uninstall.ps1\" powershell -NoProfile -ExecutionPolicy Bypass -File \"" + installDir + "\\office-addin\\uninstall.ps1\" >nul 2>&1\r\n" +
                 "reg delete \"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\PptReview\" /f >nul 2>&1\r\n" +
                 "echo 已移除快捷方式、CLI 命令与注册表项。\r\n" +
                 "echo 如需清理程序文件，请关闭本窗口后删除: " + installDir + "\r\n" +
@@ -768,7 +819,7 @@ namespace PptReviewInstaller
                 {
                     if (key == null) return;
                     key.SetValue("DisplayName", "PPT 审阅批注 (Zero-Port · Win x86)");
-                    key.SetValue("DisplayVersion", "0.2.0");
+                    key.SetValue("DisplayVersion", "0.3.0");
                     key.SetValue("Publisher", "JinSunny0908");
                     key.SetValue("InstallLocation", installDir);
                     key.SetValue("UninstallString", "\"" + uninstallCmd + "\"");
