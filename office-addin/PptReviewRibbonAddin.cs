@@ -10,8 +10,8 @@ using PptReview.OfficeCompanion;
 
 [assembly: AssemblyTitle("PptReviewRibbonAddin")]
 [assembly: AssemblyDescription("Lightweight Microsoft PowerPoint Ribbon Add-in for PPT Review (Zero-Port)")]
-[assembly: AssemblyVersion("0.3.1.0")]
-[assembly: AssemblyFileVersion("0.3.1.0")]
+[assembly: AssemblyVersion("0.4.0.0")]
+[assembly: AssemblyFileVersion("0.4.0.0")]
 
 namespace PptReview.OfficeAddin
 {

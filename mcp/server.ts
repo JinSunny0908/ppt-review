@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { listDeckSnapshots } from '../core/history.ts'
 import { ensureDeckRendered, resolveOfficeCliInfo } from '../core/renderer.ts'
 import {
   addCommentToDoc,
@@ -20,7 +21,7 @@ const CLI_ENTRY = path.join(ROOT_DIR, 'cli', 'index.ts')
 
 const SERVER_INFO = {
   name: 'ppt-review-mcp',
-  version: '0.3.1'
+  version: '0.4.0'
 }
 
 const PROTOCOL_VERSION = '2024-11-05'
@@ -113,7 +114,7 @@ const TOOLS = [
         h: { type: 'number', description: 'Height percentage (0-100) for box.' },
         category: {
           type: 'string',
-          enum: ['文案', '排版', '视觉', '数据', '删减', '其他'],
+          enum: ['文案', '排版', '视觉', '数据', '删减', '恢复', '其他'],
           description: 'Category label (default: 其他).'
         }
       },
@@ -165,6 +166,18 @@ const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {}
+    }
+  },
+  {
+    name: 'ppt_review_list_snapshots',
+    description:
+      'List up to 5 saved historical .pptx version snapshots for a deck (with backup .pptx paths and slide counts) so AI can recover deleted modules/slides back into the current deck.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        deckPath: { type: 'string', description: 'Path to the current .pptx file.' }
+      },
+      required: ['deckPath']
     }
   }
 ]
@@ -437,6 +450,35 @@ async function handleToolCall(name: string, args: Record<string, any> = {}): Pro
                   binary: oc.binary,
                   source: oc.source,
                   zeroPort: true
+                },
+                null,
+                2
+              )
+            }
+          ]
+        }
+      }
+
+      case 'ppt_review_list_snapshots': {
+        const deckPath = normalizeDeckArg(String(args.deckPath || ''))
+        const snapshots = listDeckSnapshots(deckPath, false).map((s) => ({
+          id: s.id,
+          label: s.label,
+          savedAt: s.savedAt,
+          slideCount: s.slideCount,
+          size: s.size,
+          pptxPath: s.pptxPath
+        }))
+        return {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify(
+                {
+                  deckPath,
+                  count: snapshots.length,
+                  maxOldVersions: 5,
+                  snapshots
                 },
                 null,
                 2

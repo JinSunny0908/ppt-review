@@ -2,8 +2,8 @@
 
 [简体中文](./README.md) | **English**
 
-A **strictly zero-port** local PPT visual review and AI-assisted editing suite (`v0.3.1`), available in **two complementary modes**:
-1. **Standalone Visual Review App / Orca Sidebar Plugin**: Render slides inside a native Windows WebView2 window or Orca sidebar with **clean separation of Review Comments vs. Speaker Notes (defaulting AI prompts to comments-only)**, **mouse-wheel slide flipping, filmstrip wheel/drag scrolling, silent auto-refresh, and Before/After curtain comparison**. Click-to-pin or drag-to-box to save structured feedback into a sibling `.ppt-comments.json`.
+A **strictly zero-port** local PPT visual review and AI-assisted editing suite (`v0.4.0`), available in **two complementary modes**:
+1. **Standalone Visual Review App / Orca Sidebar Plugin**: Render slides inside a native Windows WebView2 window or Orca sidebar with **automatic 5-version snapshot history + selective old-module restore + 1-click full rollback**, an **Apple-style Settings Center (Quick Guide, UI Theme/Density, 1-click MCP Install/Uninstall, File Locations & Data Cleanup, GitHub Update Checker)**, **separated Comments vs. Speaker Notes**, smooth wheel navigation, and Before/After curtain comparison.
 2. **Microsoft PowerPoint Lightweight Companion + Minimal Ribbon Add-in (`office-addin/`)**: Built for users editing directly inside official Microsoft PowerPoint. Consists of a **~49 KB native Ribbon COM add-in** and a **~65 KB system-tray daemon** with zero external dependencies, zero macro warnings, non-locking snapshot reads, and lock-safe live upgrades—separating **Modern/Classic Comments** from **Speaker Notes** inside the exact same `.ppt-comments.json`.
 
 Both modes share the **exact same `.ppt-comments.json` schema** and connect seamlessly to **Codex, OpenCode, Antigravity, Orca, Claude Code, Cursor**, or any MCP-compatible AI agent via the built-in `stdio` MCP server.
@@ -27,9 +27,25 @@ Both modes share the **exact same `.ppt-comments.json` schema** and connect seam
 
 ---
 
-## What's New in v0.3.1
+## What's New in v0.4.0
 
-### Clean Separation of Review Comments vs. Speaker Notes (v0.3.1 Highlight)
+### 5-Version Persistent History & Selective Old-Module Restore
+- **Up to 5 Saved Old Versions**: Automatically captures SHA-1 deduplicated `.pptx` backups and rendered slide caches to `%LOCALAPPDATA%\ppt-review\history\` whenever a deck changes (retaining current + up to 5 old versions, auto-pruning older ones). Persists across app restarts!
+- **Select & Keep Deleted Modules from Old Versions**: Switch into **Selective Restore (`圈选恢复`)** mode on any of the 5 saved old versions, hover over old deleted shapes, click or drag-box the exact module you want back, and save a structured `[恢复]` instruction embedding the exact backup `.pptx` file path, slide index, and original shape name so AI can restore it verbatim—plus a 1-click **Restore Whole Slide** option.
+- **Safe Full-Deck Rollback**: 1-click rollback to any saved old version (automatically snapshots the current deck first so work is never lost).
+- **New MCP Tool**: `ppt_review_list_snapshots` exposes backup `.pptx` paths directly to AI agents.
+
+### Apple-Style Settings Center (`⚙ 设置`)
+- **Quick Guide**: 4-step workflow guide & complete keyboard shortcuts reference.
+- **UI & Preferences**: Instant persisted Theme (`System / Dark / Light`), Density (`Standard / Compact`), default render engine, default AI copy scope, auto-refresh, and resolved-comment visibility.
+- **1-Click MCP & Plugin Manager**: Live status detection + 1-click Install / Sync / Uninstall for global CLI/MCP shims, Codex CLI, Antigravity, OpenCode, Claude Code, Orca Sidebar Plugin, and the Microsoft PowerPoint Ribbon Add-in, plus a copyable generic MCP JSON snippet.
+- **File Locations & Data Management**: Direct **Open Folder / Copy** links for every local directory (App, History Snapshots, Render Cache, `state.json`, Office Add-in, Orca Plugin, embedded `officecli`, current `.ppt-comments.json`), live disk usage breakdown, and 1-click cleanup for caches, recent decks, and per-deck or all history snapshots.
+- **About, Author & Update Check**: Version badge, MIT license, author (`JinSunny0908`), GitHub repo open/copy links, runtime info, and live GitHub Releases **Check for Updates**.
+
+### Instant Startup & Streamlined Toolbar
+- Double-clicking the desktop app now lands instantly on the start screen (no forced auto-reopen blocking on a modified previous deck; recent decks stay 1 click away, and you can switch decks even mid-load). Removed the redundant `路径` button and moved a prominent blue **`打开 PPT`** button into its place.
+
+### Clean Separation of Review Comments vs. Speaker Notes (v0.3.1)
 - **Decoupled Schema**: `.ppt-comments.json` stores **Review Comments (`comments[]`, IDs `c-NNN`)** and **Speaker Notes (`notes[]`, IDs `n-NNN`)** in separate arrays with independent counters (`summary` and `notesSummary`). Legacy `source: "powerpoint-note"` entries inside `comments[]` are automatically migrated into `notes[]` on read.
 - **Comments-Only AI Prompts by Default**: Across the desktop app, PowerPoint Ribbon, system tray, CLI, and MCP server, prompt generation defaults to `scope = "comments"` and explicitly instructs the AI not to alter existing slide speaker notes.
 - **Flexible Scope Controls Everywhere**:
@@ -203,6 +219,7 @@ args = []
 | `ppt_review_render` | Render/re-render slides and return titles and shape `data-path` entries |
 | `ppt_review_prompt` | Build a structured AI revision prompt (defaults to `scope: "comments"` keeping speaker notes untouched; supports `notes`/`all` and `slide`) |
 | `ppt_review_officecli_info` | Return the resolved `officecli` binary path and source (`env` / `embedded` / `system`) |
+| `ppt_review_list_snapshots` | List up to 5 saved historical `.pptx` backups for a deck so AI can restore deleted modules verbatim |
 
 ### 3. Orca Sidebar Plugin
 ```powershell

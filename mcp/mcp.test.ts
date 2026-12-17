@@ -59,6 +59,12 @@ test('stdio MCP server handles initialize, tools/list, officecli info, and comme
     assert.ok(names.includes('ppt_review_list_comments'))
     assert.ok(names.includes('ppt_review_resolve'))
     assert.ok(names.includes('ppt_review_officecli_info'))
+    assert.ok(names.includes('ppt_review_list_snapshots'))
+
+    const snapRes = await rpc('tools/call', { name: 'ppt_review_list_snapshots', arguments: { deckPath: tmpDir } })
+    const snapData = JSON.parse(snapRes.result.content[0].text)
+    assert.equal(snapData.maxOldVersions, 5)
+    assert.ok(Array.isArray(snapData.snapshots))
 
     const ocRes = await rpc('tools/call', { name: 'ppt_review_officecli_info', arguments: {} })
     const ocData = JSON.parse(ocRes.result.content[0].text)

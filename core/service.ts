@@ -2,6 +2,15 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {
+  clearAllHistory,
+  clearDeckHistory,
+  deleteDeckSnapshot,
+  listDeckSnapshots,
+  readSnapshotSlideContent,
+  recordDeckSnapshot,
+  restoreDeckFromSnapshot
+} from './history.ts'
+import {
   ensureDeckRendered,
   pickDeckNative,
   readSharedCss,
@@ -12,6 +21,18 @@ import {
   scanDecksInRoots,
   type RenderedDeckCache
 } from './renderer.ts'
+import {
+  checkForUpdates,
+  clearRenderCacheDir,
+  getAppMetaInfo,
+  getDataUsageInfo,
+  getIntegrationsStatus,
+  getStoragePathsInfo,
+  installIntegration,
+  openExternalUrl,
+  openLocalFolder,
+  uninstallIntegration
+} from './system.ts'
 import {
   addCommentToDoc,
   buildAiPrompt,
@@ -29,10 +50,12 @@ import type {
   CommentStatus,
   CommentTarget,
   DeckDiscoveryItem,
+  DeckSnapshotSummary,
   OpenDeckResult,
   PptCommentsDocument,
   PromptScope,
   RenderEnginePreference,
+  RestoreSourceRef,
   SlideImageResult,
   WorkspaceDecksResult
 } from './types.ts'
@@ -342,6 +365,15 @@ export class PptReviewService {
     const { cacheDir, cache, fromCache } = await ensureDeckRendered(resolved, Boolean(input?.force), enginePref)
     this.loadedCache.set(normalizeKey(resolved), { cacheDir, cache })
 
+    // Persist automatic version snapshot (deduplicated by file SHA-1; retains up to 5 old versions)
+    let historySnapshots: DeckSnapshotSummary[] = []
+    try {
+      recordDeckSnapshot(resolved, cacheDir, cache)
+      historySnapshots = listDeckSnapshots(resolved, false)
+    } catch (err) {
+      this.host.log?.(`保存历史快照失败（不影响正常预览）: ${String(err)}`)
+    }
+
     const sharedCss = readSharedCss(cacheDir, cache)
     const commentsDoc = readCommentsDoc(resolved, cache.slides.length, cache.slideSize)
     await this.rememberDeck(resolved, input?.engine ? enginePref : undefined)
@@ -362,7 +394,8 @@ export class PptReviewService {
       slideSize: cache.slideSize,
       slides: cache.slides,
       commentsDoc,
-      mtimeMs: cache.mtimeMs
+      mtimeMs: cache.mtimeMs,
+      historySnapshots
     }
   }
 
@@ -395,6 +428,8 @@ export class PptReviewService {
     category?: CommentCategory
     text: string
     target?: CommentTarget
+    restoreFrom?: RestoreSourceRef
+    source?: 'manual' | 'restore-from-history'
   }): { commentsDoc: PptCommentsDocument; addedId: string } {
     const deckPath = path.resolve(input.deckPath)
     const entry = this.loadedCache.get(normalizeKey(deckPath)) || readValidCache(deckPath)
@@ -402,7 +437,7 @@ export class PptReviewService {
     const slideSize = entry?.cache.slideSize || { width: 1280, height: 720, aspectRatio: '16:9' }
 
     let target = input.target
-    if (!target && input.kind !== 'slide' && typeof input.x === 'number' && typeof input.y === 'number' && entry) {
+    if (!target && !input.restoreFrom && input.kind !== 'slide' && typeof input.x === 'number' && typeof input.y === 'number' && entry) {
       const slideMeta = entry.cache.slides.find((s) => s.index === input.slide)
       if (slideMeta) {
         target = hitTestShape(slideMeta.shapes, input.x, input.y, input.w, input.h)
@@ -420,7 +455,9 @@ export class PptReviewService {
       h: input.h,
       category: input.category,
       text: input.text,
-      target
+      target,
+      restoreFrom: input.restoreFrom,
+      source: input.source
     })
 
     this.host.emit('comments.updated', { deckPath, commentsDoc: doc })
@@ -531,6 +568,72 @@ export class PptReviewService {
     return { ok: revealInExplorer(targetPath) }
   }
 
+  listHistory(deckPath: string): { snapshots: DeckSnapshotSummary[] } {
+    return { snapshots: listDeckSnapshots(deckPath, false) }
+  }
+
+  getHistorySlide(input: {
+    deckPath: string
+    snapshotId: string
+    slideIndex: number
+    kind?: 'full' | 'thumb'
+    chunkIndex?: number
+  }): SlideImageResult {
+    return readSnapshotSlideContent(
+      input.deckPath,
+      input.snapshotId,
+      input.slideIndex,
+      input.kind || 'full',
+      typeof input.chunkIndex === 'number' ? input.chunkIndex : 0
+    )
+  }
+
+  async restoreHistory(input: { deckPath: string; snapshotId: string }): Promise<{
+    ok: boolean
+    restoredId: string
+    restoredLabel: string
+    backupId: string | null
+  }> {
+    const resolved = path.resolve(input.deckPath)
+    const cur = this.loadedCache.get(normalizeKey(resolved)) || readValidCache(resolved)
+    const res = restoreDeckFromSnapshot(resolved, input.snapshotId, cur)
+    return { ok: true, ...res }
+  }
+
+  deleteHistory(input: { deckPath: string; snapshotId: string }): { deleted: boolean; snapshots: DeckSnapshotSummary[] } {
+    const res = deleteDeckSnapshot(input.deckPath, input.snapshotId)
+    return { deleted: res.deleted, snapshots: listDeckSnapshots(input.deckPath, false) }
+  }
+
+  async getSettingsInfo(): Promise<{
+    app: ReturnType<typeof getAppMetaInfo>
+    paths: ReturnType<typeof getStoragePathsInfo>
+    usage: ReturnType<typeof getDataUsageInfo>
+    integrations: ReturnType<typeof getIntegrationsStatus>
+    preferredEngine: RenderEnginePreference
+  }> {
+    const recent = await this.getRecentDecks()
+    return {
+      app: getAppMetaInfo(),
+      paths: getStoragePathsInfo(),
+      usage: getDataUsageInfo(recent.length),
+      integrations: getIntegrationsStatus(),
+      preferredEngine: await this.getPreferredEngine()
+    }
+  }
+
+  async setPreferredEngine(engine: RenderEnginePreference): Promise<{ ok: boolean; preferredEngine: RenderEnginePreference }> {
+    const normalized = normalizeEngine(engine)
+    await this.host.storage.set(KEY_ENGINE, normalized)
+    return { ok: true, preferredEngine: normalized }
+  }
+
+  async clearRecentDecks(): Promise<{ ok: boolean }> {
+    await this.host.storage.set(KEY_RECENT, [])
+    await this.host.storage.set(KEY_LAST, null)
+    return { ok: true }
+  }
+
   async dispatch(name: string, input: any): Promise<unknown> {
     switch (name) {
       case 'workspace.decks':
@@ -553,6 +656,39 @@ export class PptReviewService {
         return this.getAiPrompt(input)
       case 'deck.reveal':
         return this.reveal(input.targetPath)
+      case 'history.list':
+        return this.listHistory(input.deckPath)
+      case 'history.slide':
+        return this.getHistorySlide(input)
+      case 'history.restore':
+        return this.restoreHistory(input)
+      case 'history.delete':
+        return this.deleteHistory(input)
+      case 'settings.info':
+        return this.getSettingsInfo()
+      case 'settings.setEngine':
+        return this.setPreferredEngine(input?.engine)
+      case 'settings.clearCache': {
+        this.loadedCache.clear()
+        const res = clearRenderCacheDir()
+        return { ok: true, ...res }
+      }
+      case 'settings.clearHistory':
+        return { ok: true, ...clearAllHistory() }
+      case 'settings.clearDeckHistory':
+        return { ok: true, ...clearDeckHistory(input.deckPath) }
+      case 'settings.clearRecent':
+        return this.clearRecentDecks()
+      case 'settings.mcpInstall':
+        return installIntegration(input.id)
+      case 'settings.mcpUninstall':
+        return uninstallIntegration(input.id)
+      case 'settings.checkUpdate':
+        return checkForUpdates()
+      case 'settings.openUrl':
+        return { ok: openExternalUrl(input?.url) }
+      case 'settings.openPath':
+        return { ok: openLocalFolder(input?.targetPath) }
       default:
         throw new Error(`未知方法: ${name}`)
     }

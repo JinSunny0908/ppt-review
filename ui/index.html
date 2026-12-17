@@ -48,6 +48,13 @@
               <span class="stale-dot" id="stale-dot" hidden></span>
               重渲染
             </button>
+            <button id="btn-open-settings" class="btn btn-sm btn-ghost btn-settings" type="button" title="打开设置中心（使用指南、UI、MCP、数据管理、更新）">
+              <svg viewBox="0 0 16 16" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="8" cy="8" r="2.3" />
+                <path d="M13.2 8a5.2 5.2 0 0 0-.08-.9l1.46-1.14-1.36-2.36-1.74.54a5.2 5.2 0 0 0-1.56-.9L9.5 1.4H6.5l-.42 1.84a5.2 5.2 0 0 0-1.56.9l-1.74-.54L1.42 5.96 2.88 7.1a5.2 5.2 0 0 0 0 1.8l-1.46 1.14 1.36 2.36 1.74-.54c.47.38 1 .69 1.56.9l.42 1.84h3l.42-1.84c.56-.21 1.09-.52 1.56-.9l1.74.54 1.36-2.36L13.12 8.9c.05-.3.08-.6.08-.9Z" />
+              </svg>
+              <span>设置</span>
+            </button>
           </div>
         </div>
 
@@ -139,13 +146,29 @@
                 <button id="btn-next" class="btn btn-xs" title="下一页 (→ / ↓ / 滚轮下)">▶</button>
               </div>
               <div class="stage-tools">
-                <button id="btn-compare" class="btn btn-xs btn-ghost btn-compare" title="与重渲染前的上一版对比（拖动拉帘 / 按住空格瞬切改前）" hidden>对比上一版</button>
+                <div id="history-controls" class="history-controls" hidden>
+                  <select id="history-select" class="select select-history" title="切换历史老版本（每份 PPT 最多自动保存 5 版老版本）" aria-label="选择历史老版本"></select>
+                  <button id="btn-compare" class="btn btn-xs btn-ghost btn-compare" type="button" title="与所选历史版本拉帘对比（按住空格瞬切旧版）">对比旧版</button>
+                  <button id="btn-restore-pick" class="btn btn-xs btn-restore" type="button" title="切换到旧版画面，单击或拖框圈选被删掉的模块保留回新版 PPT">圈选恢复</button>
+                </div>
                 <button id="btn-add-slide-note" class="btn btn-xs" title="给当前整页添加一条不带坐标的批注">+ 整页批注</button>
                 <button id="btn-zoom" class="btn btn-xs btn-ghost" title="切换缩放：适配 / 100% / 150% / 200%（Ctrl+滚轮）">适配</button>
                 <label class="toggle-resolved" title="在画面上显示已解决的批注">
                   <input id="chk-show-resolved" type="checkbox" checked />
                   <span>已解决</span>
                 </label>
+              </div>
+            </div>
+
+            <div id="restore-banner" class="restore-banner" hidden>
+              <div class="restore-banner-info">
+                <span class="restore-pill">旧版取回模式</span>
+                <span id="restore-banner-text">正在查看旧版 — 在画面上单击或拖框圈选要保留回新版 PPT 的模块</span>
+              </div>
+              <div class="restore-banner-actions">
+                <button id="btn-restore-whole-slide" class="btn btn-xs" type="button" title="让 AI 将旧版当前整页内容恢复到新版">+ 恢复此页整页</button>
+                <button id="btn-restore-full-deck" class="btn btn-xs btn-danger-outline" type="button" title="先自动备份当前版，再把整份 PPT 直接回滚到此老版本">回滚整份到此版</button>
+                <button id="btn-restore-exit" class="btn btn-xs btn-primary" type="button">返回新版</button>
               </div>
             </div>
 
@@ -185,6 +208,7 @@
             <form id="composer" class="composer" hidden>
               <div class="composer-head">
                 <span id="composer-loc" class="composer-loc">📍 (50%, 50%)</span>
+                <span id="composer-restore-badge" class="composer-restore-badge" hidden>♻️ 恢复旧版</span>
                 <span id="composer-target" class="composer-target" hidden></span>
                 <button type="button" id="btn-composer-close" class="icon-close" title="取消 (Esc)">×</button>
               </div>
@@ -194,6 +218,7 @@
                 <button type="button" class="chip" data-cat="视觉">视觉</button>
                 <button type="button" class="chip" data-cat="数据">数据</button>
                 <button type="button" class="chip" data-cat="删减">删减</button>
+                <button type="button" class="chip" data-cat="恢复">恢复</button>
                 <button type="button" class="chip" data-cat="其他">其他</button>
               </div>
               <div id="quick-phrases" class="quick-phrases" aria-label="快捷批注短语">
@@ -238,6 +263,266 @@
           </aside>
         </section>
       </main>
+
+      <!-- Apple-style Settings Modal -->
+      <div id="settings-modal" class="settings-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="settings-title">
+        <div class="settings-sheet">
+          <div class="settings-head">
+            <div class="settings-head-left">
+              <span class="settings-head-icon" aria-hidden="true">⚙</span>
+              <h2 id="settings-title">设置中心</h2>
+              <span id="settings-ver-pill" class="meta-pill">v0.4.0</span>
+            </div>
+            <button id="btn-close-settings" class="icon-close settings-close" type="button" title="关闭 (Esc)">×</button>
+          </div>
+
+          <div class="settings-body">
+            <nav class="settings-nav" id="settings-nav" aria-label="设置分类">
+              <button type="button" class="settings-nav-item active" data-tab="guide">📖 基础使用</button>
+              <button type="button" class="settings-nav-item" data-tab="ui">🎨 界面与交互</button>
+              <button type="button" class="settings-nav-item" data-tab="mcp">🔌 MCP 与插件</button>
+              <button type="button" class="settings-nav-item" data-tab="data">💾 文件与数据</button>
+              <button type="button" class="settings-nav-item" data-tab="about">ℹ️ 关于与更新</button>
+            </nav>
+
+            <div class="settings-content">
+              <!-- Tab 1: Basic Usage Guide -->
+              <section id="settings-panel-guide" class="settings-panel active">
+                <h3 class="settings-sec-title">快速上手：4 步完成 AI 精准改 PPT</h3>
+                <div class="settings-card guide-steps">
+                  <div class="guide-step">
+                    <span class="guide-num">1</span>
+                    <div>
+                      <div class="guide-step-title">打开 PPT 幻灯片</div>
+                      <div class="guide-step-desc">点顶栏蓝色「打开 PPT」或下方最近列表秒开；默认使用内嵌 <code>officecli</code> 渲染，全程不锁文件、不开启任何端口。</div>
+                    </div>
+                  </div>
+                  <div class="guide-step">
+                    <span class="guide-num">2</span>
+                    <div>
+                      <div class="guide-step-title">画布打点 / 框选批注（批注与备注分离）</div>
+                      <div class="guide-step-desc">单击打点或拖框选中区域写修改意见，自动命中元素路径；批注存于 <code>comments[]</code>，演讲者备注独立存于 <code>notes[]</code>，默认不会误改演讲者备注。</div>
+                    </div>
+                  </div>
+                  <div class="guide-step">
+                    <span class="guide-num">3</span>
+                    <div>
+                      <div class="guide-step-title">一键复制给 AI 或通过 MCP 自动改稿</div>
+                      <div class="guide-step-desc">点「复制给 AI」粘贴到 Codex / Antigravity / OpenCode / Claude Code，或配置 <code>ppt-review-mcp</code> 让 AI 直接读取并标记已解决。</div>
+                    </div>
+                  </div>
+                  <div class="guide-step">
+                    <span class="guide-num">4</span>
+                    <div>
+                      <div class="guide-step-title">前后拉帘对比 &amp; 圈选老版本内容恢复（最多存 5 版）</div>
+                      <div class="guide-step-desc">每次 PPT 变更自动保存快照（最多保留 5 版老版本）。点「对比旧版」拖拉帘核对变化；若 AI 误删了模块，点 <strong>「圈选恢复」</strong> 直接在老版本上框选该模块，即可生成精准恢复指令（附带老版备份 PPT 路径），或一键整份回滚。</div>
+                    </div>
+                  </div>
+                </div>
+
+                <h3 class="settings-sec-title">常用快捷键</h3>
+                <div class="settings-card shortcut-grid">
+                  <div class="shortcut-row"><kbd>滚轮</kbd><span>适配状态下快速上/下翻页（预览条悬停横向滚动）</span></div>
+                  <div class="shortcut-row"><kbd>Ctrl + 滚轮</kbd><span>缩放画布（放大时按住 <kbd>Alt</kbd> + 滚轮仍可翻页）</span></div>
+                  <div class="shortcut-row"><kbd>← / → / Home / End</kbd><span>翻页与首尾页跳转（点击页码可直输页号）</span></div>
+                  <div class="shortcut-row"><kbd>按住 Space</kbd><span>瞬时切换查看当前选中的历史旧版画面</span></div>
+                  <div class="shortcut-row"><kbd>R</kbd><span>手动重渲染当前 PPT</span></div>
+                  <div class="shortcut-row"><kbd>Ctrl + Enter / Esc</kbd><span>保存当前批注 / 关闭弹层或退出对比</span></div>
+                </div>
+              </section>
+
+              <!-- Tab 2: UI & Interaction Preferences -->
+              <section id="settings-panel-ui" class="settings-panel">
+                <h3 class="settings-sec-title">外观与显示</h3>
+                <div class="settings-card">
+                  <div class="settings-row">
+                    <div>
+                      <div class="settings-row-title">主题外观</div>
+                      <div class="settings-row-desc">切换跟随 Windows 系统、深色或浅色界面</div>
+                    </div>
+                    <div class="segmented" id="pref-theme-seg">
+                      <button type="button" class="seg-btn" data-theme="system">跟随系统</button>
+                      <button type="button" class="seg-btn" data-theme="dark">深色</button>
+                      <button type="button" class="seg-btn" data-theme="light">浅色</button>
+                    </div>
+                  </div>
+                  <div class="settings-row">
+                    <div>
+                      <div class="settings-row-title">界面密度</div>
+                      <div class="settings-row-desc">紧凑模式适合窄屏或 Orca 侧边栏，展示更多画布空间</div>
+                    </div>
+                    <div class="segmented" id="pref-density-seg">
+                      <button type="button" class="seg-btn" data-density="comfortable">标准</button>
+                      <button type="button" class="seg-btn" data-density="compact">紧凑</button>
+                    </div>
+                  </div>
+                </div>
+
+                <h3 class="settings-sec-title">渲染与审阅习惯</h3>
+                <div class="settings-card">
+                  <div class="settings-row">
+                    <div>
+                      <div class="settings-row-title">默认渲染引擎</div>
+                      <div class="settings-row-desc">officecli 极速无锁；PowerPoint COM 可用于复杂特效保真渲染</div>
+                    </div>
+                    <select id="pref-engine-select" class="select select-settings">
+                      <option value="officecli">officecli（推荐）</option>
+                      <option value="powerpoint-com">PowerPoint COM</option>
+                    </select>
+                  </div>
+                  <div class="settings-row">
+                    <div>
+                      <div class="settings-row-title">默认「复制给 AI」范围</div>
+                      <div class="settings-row-desc">建议保持「仅批注」，避免 AI 意外改动各页演讲者备注</div>
+                    </div>
+                    <select id="pref-ai-scope-select" class="select select-settings">
+                      <option value="comments">仅批注（推荐）</option>
+                      <option value="current">本页批注</option>
+                      <option value="notes">仅备注</option>
+                      <option value="all">批注 + 备注</option>
+                    </select>
+                  </div>
+                  <label class="settings-row settings-row-click">
+                    <div>
+                      <div class="settings-row-title">检测到 PPT 保存后自动静默刷新</div>
+                      <div class="settings-row-desc">AI 改完写回磁盘时自动更新预览并记录历史快照</div>
+                    </div>
+                    <input id="pref-auto-refresh" type="checkbox" class="settings-checkbox" />
+                  </label>
+                  <label class="settings-row settings-row-click">
+                    <div>
+                      <div class="settings-row-title">在画布与列表中显示「已解决」批注</div>
+                      <div class="settings-row-desc">取消勾选后仅高亮仍待处理的批注</div>
+                    </div>
+                    <input id="pref-show-resolved" type="checkbox" class="settings-checkbox" />
+                  </label>
+                </div>
+              </section>
+
+              <!-- Tab 3: MCP & Plugin Install / Uninstall -->
+              <section id="settings-panel-mcp" class="settings-panel">
+                <div class="settings-sec-head">
+                  <h3 class="settings-sec-title">MCP 服务与跨平台插件一键管理</h3>
+                  <button id="btn-refresh-mcp" class="btn btn-xs btn-ghost" type="button">刷新状态</button>
+                </div>
+                <div id="settings-mcp-list" class="settings-card integration-list">
+                  <div class="settings-loading">正在检测本机 AI 平台配置…</div>
+                </div>
+
+                <h3 class="settings-sec-title">通用 stdio MCP 配置（适用于 Cursor / Windsurf 等其他平台）</h3>
+                <div class="settings-card code-card">
+                  <pre id="settings-mcp-snippet" class="code-pre"></pre>
+                  <div class="code-card-foot">
+                    <span class="settings-row-desc">严格 0 端口 stdio 通信，支持 8 个审阅/快照工具</span>
+                    <button id="btn-copy-mcp-snippet" class="btn btn-xs btn-primary" type="button">复制 MCP JSON</button>
+                  </div>
+                </div>
+              </section>
+
+              <!-- Tab 4: File Locations & Data Management -->
+              <section id="settings-panel-data" class="settings-panel">
+                <div class="settings-sec-head">
+                  <h3 class="settings-sec-title">数据占用与清理</h3>
+                  <button id="btn-refresh-data" class="btn btn-xs btn-ghost" type="button">重新统计</button>
+                </div>
+                <div class="usage-grid">
+                  <div class="usage-card">
+                    <div class="usage-label">渲染缓存</div>
+                    <div id="usage-cache-val" class="usage-val">—</div>
+                    <div id="usage-cache-sub" class="usage-sub">可安全清理，下次打开重建</div>
+                    <button id="btn-clear-cache" class="btn btn-xs" type="button">清理缓存</button>
+                  </div>
+                  <div class="usage-card">
+                    <div class="usage-label">历史老版本快照</div>
+                    <div id="usage-history-val" class="usage-val">—</div>
+                    <div id="usage-history-sub" class="usage-sub">每份 PPT 最多存 5 版老版本</div>
+                    <button id="btn-clear-history" class="btn btn-xs btn-danger-outline" type="button">清空全部快照</button>
+                  </div>
+                  <div class="usage-card">
+                    <div class="usage-label">最近打开列表</div>
+                    <div id="usage-recent-val" class="usage-val">—</div>
+                    <div id="usage-recent-sub" class="usage-sub">仅清理历史路径，不删文件</div>
+                    <button id="btn-clear-recent" class="btn btn-xs" type="button">清空最近记录</button>
+                  </div>
+                </div>
+
+                <h3 class="settings-sec-title">已保存历史快照的 PPT（按文件管理）</h3>
+                <div id="settings-history-decks" class="settings-card history-decks-list">
+                  <div class="settings-loading">暂无历史版本快照</div>
+                </div>
+
+                <h3 class="settings-sec-title">本地文件保存位置</h3>
+                <div id="settings-paths-list" class="settings-card paths-list">
+                  <div class="settings-loading">正在读取路径…</div>
+                </div>
+              </section>
+
+              <!-- Tab 5: About, Author & Check for Updates -->
+              <section id="settings-panel-about" class="settings-panel">
+                <div class="settings-card about-hero">
+                  <div class="about-icon" aria-hidden="true">
+                    <svg viewBox="0 0 64 64" width="52" height="52">
+                      <defs>
+                        <linearGradient id="a-bg" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stop-color="#222a3a" />
+                          <stop offset="100%" stop-color="#10141e" />
+                        </linearGradient>
+                        <linearGradient id="a-pin" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stop-color="#ffb340" />
+                          <stop offset="100%" stop-color="#f5820b" />
+                        </linearGradient>
+                      </defs>
+                      <rect width="64" height="64" rx="15" fill="url(#a-bg)" />
+                      <rect x="16" y="13" width="38" height="27" rx="4" fill="rgba(255,255,255,0.28)" />
+                      <rect x="10" y="20" width="38" height="27" rx="4" fill="#ffffff" />
+                      <rect x="15" y="26" width="18" height="3.6" rx="1.8" fill="#0071e3" />
+                      <rect x="15" y="33" width="25" height="2.4" rx="1.2" fill="#94a3b8" />
+                      <circle cx="46" cy="44" r="9.5" fill="url(#a-pin)" stroke="#ffffff" stroke-width="2" />
+                    </svg>
+                  </div>
+                  <div class="about-meta">
+                    <div class="about-name">PPT 审阅批注 <span class="about-sub-name">ppt-review</span></div>
+                    <div class="about-chips">
+                      <span id="about-version" class="meta-pill meta-pill-blue">v0.4.0</span>
+                      <span class="meta-pill meta-pill-green">严格 0 端口</span>
+                      <span class="meta-pill">MIT 开源</span>
+                    </div>
+                  </div>
+                  <button id="btn-check-update" class="btn btn-sm btn-primary" type="button">检查更新</button>
+                </div>
+
+                <div id="update-result-box" class="settings-card update-box" hidden></div>
+
+                <div class="settings-card about-rows">
+                  <div class="settings-row">
+                    <div>
+                      <div class="settings-row-title">创作作者</div>
+                      <div id="about-author" class="settings-row-desc">JinSunny0908</div>
+                    </div>
+                    <button id="btn-open-author" class="btn btn-xs" type="button">作者主页</button>
+                  </div>
+                  <div class="settings-row">
+                    <div style="min-width: 0">
+                      <div class="settings-row-title">GitHub 原网址</div>
+                      <div id="about-github-url" class="settings-row-desc mono-text">https://github.com/JinSunny0908/ppt-review</div>
+                    </div>
+                    <div class="row-btns">
+                      <button id="btn-copy-github" class="btn btn-xs btn-ghost" type="button">复制</button>
+                      <button id="btn-open-github" class="btn btn-xs btn-primary" type="button">打开仓库</button>
+                    </div>
+                  </div>
+                  <div class="settings-row">
+                    <div>
+                      <div class="settings-row-title">运行环境与内嵌引擎</div>
+                      <div id="about-env" class="settings-row-desc mono-text">—</div>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            </div>
+          </div>
+        </div>
+      </div>
 
       <div id="toast" class="toast" hidden></div>
     </div>

@@ -23,7 +23,7 @@ copyNoBom(path.join(ROOT, 'orca-plugin', 'tsconfig.json'), path.join(ORCA_PLUGIN
 copyNoBom(path.join(ROOT, 'orca-plugin', 'src', 'protocol.ts'), path.join(ORCA_PLUGIN_DIR, 'src', 'protocol.ts'))
 copyNoBom(path.join(ROOT, 'orca-plugin', 'src', 'worker.test.ts'), path.join(ORCA_PLUGIN_DIR, 'src', 'worker.test.ts'))
 
-const coreFiles = ['types.ts', 'store.ts', 'renderer.ts', 'service.ts']
+const coreFiles = ['types.ts', 'store.ts', 'renderer.ts', 'history.ts', 'system.ts', 'service.ts']
 for (const file of coreFiles) {
   copyNoBom(path.join(ROOT, 'core', file), path.join(ORCA_PLUGIN_DIR, 'src', file), stripTsExt)
 }
@@ -91,7 +91,22 @@ export default function activate(orca: OrcaWorkerApi): void {
     'comments.delete',
     'comments.clearResolved',
     'comments.aiPrompt',
-    'deck.reveal'
+    'deck.reveal',
+    'history.list',
+    'history.slide',
+    'history.restore',
+    'history.delete',
+    'settings.info',
+    'settings.setEngine',
+    'settings.clearCache',
+    'settings.clearHistory',
+    'settings.clearDeckHistory',
+    'settings.clearRecent',
+    'settings.mcpInstall',
+    'settings.mcpUninstall',
+    'settings.checkUpdate',
+    'settings.openUrl',
+    'settings.openPath'
   ] as const
 
   for (const method of methods) {

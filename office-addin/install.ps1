@@ -36,7 +36,7 @@ if (-not $SkipBuild) {
 Get-Process -Name 'ppt-review-tray' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 Start-Sleep -Milliseconds 200
 
-$version = '0.3.1.0'
+$version = '0.4.0.0'
 $installDir = Join-Path $env:LOCALAPPDATA 'ppt-review\office-addin'
 $verDir = Join-Path $installDir $version
 New-Item -ItemType Directory -Force -Path $installDir, $verDir | Out-Null
@@ -100,7 +100,7 @@ try {
   $kInproc.SetValue('RuntimeVersion', 'v4.0.30319')
   $kInproc.SetValue('CodeBase', $codeBase)
 
-  foreach ($oldVer in @('0.3.0.0')) {
+  foreach ($oldVer in @('0.3.0.0', '0.3.1.0')) {
     try { $kInproc.DeleteSubKeyTree($oldVer, $false) } catch {}
   }
   $kVer = $kInproc.CreateSubKey($version)

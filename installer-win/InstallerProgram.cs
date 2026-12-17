@@ -46,7 +46,7 @@ namespace PptReviewInstaller
         private static string ExtractWebView2Runtime()
         {
             string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            string dir = Path.Combine(localAppData, "ppt-review", "installer-runtime-x86-v031");
+            string dir = Path.Combine(localAppData, "ppt-review", "installer-runtime-x86-v040");
             Directory.CreateDirectory(dir);
 
             string[] files = new[]
@@ -819,7 +819,7 @@ namespace PptReviewInstaller
                 {
                     if (key == null) return;
                     key.SetValue("DisplayName", "PPT 审阅批注 (Zero-Port · Win x86)");
-                    key.SetValue("DisplayVersion", "0.3.1");
+                    key.SetValue("DisplayVersion", "0.4.0");
                     key.SetValue("Publisher", "JinSunny0908");
                     key.SetValue("InstallLocation", installDir);
                     key.SetValue("UninstallString", "\"" + uninstallCmd + "\"");

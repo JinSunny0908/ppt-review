@@ -1,6 +1,6 @@
 {
   "name": "ppt-review",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "license": "MIT",
   "type": "module",
   "description": "Zero-port local PPT visual review & annotation suite for AI coding agents (Shared Core + Standalone WebView2 CLI + stdio MCP Server + Orca Sidebar Plugin + Office PowerPoint Companion)",

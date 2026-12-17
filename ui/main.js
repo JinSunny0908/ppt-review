@@ -4,13 +4,37 @@
   const bridge = window.pptReviewBridge
 
   const AUTO_REFRESH_KEY = 'pptReview.autoRefresh'
-  function loadAutoRefreshPref() {
+  const AI_SCOPE_KEY = 'pptReview.aiScope'
+  const SHOW_RESOLVED_KEY = 'pptReview.showResolved'
+  const DENSITY_KEY = 'pptReview.density'
+
+  function loadBoolPref(key, fallback) {
     try {
-      const v = localStorage.getItem(AUTO_REFRESH_KEY)
-      return v === null ? true : v === '1'
+      const v = localStorage.getItem(key)
+      return v === null ? fallback : v === '1'
     } catch {
-      return true
+      return fallback
     }
+  }
+  function loadStrPref(key, fallback) {
+    try {
+      const v = localStorage.getItem(key)
+      return v || fallback
+    } catch {
+      return fallback
+    }
+  }
+  function savePref(key, val) {
+    try {
+      localStorage.setItem(key, val)
+    } catch {}
+  }
+
+  function applyDensity(density) {
+    const mode = density === 'compact' ? 'compact' : 'comfortable'
+    document.documentElement.classList.toggle('density-compact', mode === 'compact')
+    savePref(DENSITY_KEY, mode)
+    return mode
   }
 
   const state = {
@@ -23,16 +47,21 @@
     currentSlide: 1,
     zoomIndex: 0,
     zoomLevels: ['fit', 100, 150, 200],
-    showResolved: true,
-    autoRefresh: loadAutoRefreshPref(),
+    showResolved: loadBoolPref(SHOW_RESOLVED_KEY, true),
+    autoRefresh: loadBoolPref(AUTO_REFRESH_KEY, true),
+    density: loadStrPref(DENSITY_KEY, 'comfortable'),
     autoRefreshTimer: null,
     pendingAutoRefresh: false,
     compareMode: false,
     comparePeek: false,
     compareSplit: 50,
+    restorePickMode: false,
+    historySnapshots: [],
+    selectedHistoryId: null,
+    historyContentCache: new Map(),
     prevSnapshot: null,
     scope: 'current',
-    aiScope: 'comments',
+    aiScope: loadStrPref(AI_SCOPE_KEY, 'comments'),
     selectedCommentId: null,
     editingCommentId: null,
     stale: false,
@@ -41,7 +70,10 @@
     thumbImages: new Map(),
     draft: null,
     category: '排版',
-    drag: null
+    drag: null,
+    settingsOpen: false,
+    settingsTab: 'guide',
+    settingsData: null
   }
 
   const $ = (id) => document.getElementById(id)
@@ -54,6 +86,7 @@
     chkAutoRefresh: $('chk-auto-refresh'),
     btnRerender: $('btn-rerender'),
     staleDot: $('stale-dot'),
+    btnOpenSettings: $('btn-open-settings'),
     jsonBar: $('json-bar'),
     jsonPathLabel: $('json-path-label'),
     btnCopyJsonPath: $('btn-copy-json-path'),
@@ -73,7 +106,15 @@
     btnNext: $('btn-next'),
     slideCounter: $('slide-counter'),
     slideJumpInput: $('slide-jump-input'),
+    historyControls: $('history-controls'),
+    historySelect: $('history-select'),
     btnCompare: $('btn-compare'),
+    btnRestorePick: $('btn-restore-pick'),
+    restoreBanner: $('restore-banner'),
+    restoreBannerText: $('restore-banner-text'),
+    btnRestoreWholeSlide: $('btn-restore-whole-slide'),
+    btnRestoreFullDeck: $('btn-restore-full-deck'),
+    btnRestoreExit: $('btn-restore-exit'),
     btnAddSlideNote: $('btn-add-slide-note'),
     btnZoom: $('btn-zoom'),
     chkShowResolved: $('chk-show-resolved'),
@@ -94,6 +135,7 @@
     markersLayer: $('markers-layer'),
     composer: $('composer'),
     composerLoc: $('composer-loc'),
+    composerRestoreBadge: $('composer-restore-badge'),
     composerTarget: $('composer-target'),
     btnComposerClose: $('btn-composer-close'),
     btnComposerCancel: $('btn-composer-cancel'),
@@ -109,6 +151,41 @@
     countNotes: $('count-notes'),
     btnClearResolved: $('btn-clear-resolved'),
     commentsList: $('comments-list'),
+    settingsModal: $('settings-modal'),
+    settingsNav: $('settings-nav'),
+    btnCloseSettings: $('btn-close-settings'),
+    settingsVerPill: $('settings-ver-pill'),
+    prefThemeSeg: $('pref-theme-seg'),
+    prefDensitySeg: $('pref-density-seg'),
+    prefEngineSelect: $('pref-engine-select'),
+    prefAiScopeSelect: $('pref-ai-scope-select'),
+    prefAutoRefresh: $('pref-auto-refresh'),
+    prefShowResolved: $('pref-show-resolved'),
+    btnRefreshMcp: $('btn-refresh-mcp'),
+    settingsMcpList: $('settings-mcp-list'),
+    settingsMcpSnippet: $('settings-mcp-snippet'),
+    btnCopyMcpSnippet: $('btn-copy-mcp-snippet'),
+    btnRefreshData: $('btn-refresh-data'),
+    usageCacheVal: $('usage-cache-val'),
+    usageCacheSub: $('usage-cache-sub'),
+    usageHistoryVal: $('usage-history-val'),
+    usageHistorySub: $('usage-history-sub'),
+    usageRecentVal: $('usage-recent-val'),
+    usageRecentSub: $('usage-recent-sub'),
+    btnClearCache: $('btn-clear-cache'),
+    btnClearHistory: $('btn-clear-history'),
+    btnClearRecent: $('btn-clear-recent'),
+    settingsHistoryDecks: $('settings-history-decks'),
+    settingsPathsList: $('settings-paths-list'),
+    aboutVersion: $('about-version'),
+    aboutAuthor: $('about-author'),
+    aboutGithubUrl: $('about-github-url'),
+    aboutEnv: $('about-env'),
+    btnCheckUpdate: $('btn-check-update'),
+    updateResultBox: $('update-result-box'),
+    btnOpenAuthor: $('btn-open-author'),
+    btnCopyGithub: $('btn-copy-github'),
+    btnOpenGithub: $('btn-open-github'),
     toast: $('toast')
   }
 
@@ -129,6 +206,13 @@
   if (el.chkAutoRefresh) {
     el.chkAutoRefresh.checked = state.autoRefresh
   }
+  if (el.chkShowResolved) {
+    el.chkShowResolved.checked = state.showResolved
+  }
+  if (el.aiScopeSelect) {
+    el.aiScopeSelect.value = state.aiScope
+  }
+  applyDensity(state.density)
 
   function getDesignPixelWidth() {
     if (!state.deck) return 960
@@ -153,11 +237,18 @@
         slideEl.style.transform = `scale(${scale})`
       }
     }
-    if (state.prevSnapshot && state.prevSnapshot.contentFormat === 'html' && !el.compareOverlay.hidden) {
+    if (!el.compareOverlay.hidden) {
       const prevSlideEl = prevStageScaleRoot.querySelector('.slide')
       const prevW = el.prevSlideHtmlHost.getBoundingClientRect().width || el.stageCanvas.getBoundingClientRect().width
+      const activeSnap = getSelectedHistorySnapshot()
       if (prevSlideEl && prevW > 0) {
-        const prevDesignPx = state.prevSnapshot.designPixelWidth || getDesignPixelWidth()
+        let prevDesignPx = getDesignPixelWidth()
+        if (activeSnap && activeSnap.slideSize) {
+          const pt = activeSnap.slideSize.designWidthPt
+          prevDesignPx = pt && pt > 0 ? (pt * 4) / 3 : activeSnap.slideSize.width || prevDesignPx
+        } else if (state.prevSnapshot && state.prevSnapshot.designPixelWidth) {
+          prevDesignPx = state.prevSnapshot.designPixelWidth
+        }
         prevSlideEl.style.transform = `scale(${prevW / prevDesignPx})`
       }
     }
@@ -773,6 +864,11 @@
         srcTag.className = 'tag tag-source-note'
         srcTag.textContent = 'PPT备注'
         head.appendChild(srcTag)
+      } else if (c.source === 'restore-from-history' || c.restoreFrom) {
+        const srcTag = document.createElement('span')
+        srcTag.className = 'tag tag-source-restore'
+        srcTag.textContent = '♻️ 恢复旧版'
+        head.appendChild(srcTag)
       }
 
       const locTag = document.createElement('span')
@@ -797,6 +893,17 @@
         tgt.textContent = `🎯 ${c.target.shapeName}${c.target.textSnippet ? ` · "${c.target.textSnippet}"` : ''}`
         tgt.title = tgt.textContent
         card.appendChild(tgt)
+      }
+
+      if (c.restoreFrom) {
+        const ref = document.createElement('div')
+        ref.className = 'comment-restore-ref'
+        const shapeDesc = c.restoreFrom.shapeName
+          ? ` · 原元素 ${c.restoreFrom.shapeName}${c.restoreFrom.textSnippet ? `「${c.restoreFrom.textSnippet.slice(0, 36)}」` : ''}`
+          : ''
+        ref.textContent = `♻️ 来源：旧版「${c.restoreFrom.snapshotLabel}」第 ${c.restoreFrom.sourceSlide} 页${shapeDesc}`
+        ref.title = c.restoreFrom.snapshotPptxPath || ref.textContent
+        card.appendChild(ref)
       }
 
       if (state.editingCommentId === c.id) {
@@ -900,14 +1007,31 @@
     if (card) card.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
   }
 
+  function setComposerCategory(cat) {
+    state.category = cat || '其他'
+    for (const c of el.categoryChips.querySelectorAll('.chip')) {
+      c.classList.toggle('active', c.dataset.cat === state.category)
+    }
+  }
+
   function openComposer(draft) {
     state.draft = draft
     el.composer.hidden = false
     el.draftPin.hidden = true
     el.draftBox.hidden = true
 
+    const isRestore = Boolean(draft.restoreFrom)
+    if (el.composerRestoreBadge) {
+      el.composerRestoreBadge.hidden = !isRestore
+      if (isRestore) {
+        el.composerRestoreBadge.textContent = `♻️ 恢复自旧版 ${draft.restoreFrom.snapshotLabel}`
+      }
+    }
+
     if (draft.kind === 'slide') {
-      el.composerLoc.textContent = `📄 第 ${state.currentSlide} 页 · 整页批注`
+      el.composerLoc.textContent = isRestore
+        ? `📄 恢复旧版第 ${state.currentSlide} 页 → 新版`
+        : `📄 第 ${state.currentSlide} 页 · 整页批注`
     } else if (draft.kind === 'box') {
       el.composerLoc.textContent = `⬜ 区域 (${draft.x}%, ${draft.y}%, ${draft.w}%×${draft.h}%)`
       el.draftBox.style.left = `${draft.x}%`
@@ -929,9 +1053,22 @@
       el.composerTarget.hidden = true
     }
 
-    el.composerText.value = ''
+    if (isRestore) {
+      setComposerCategory('恢复')
+      el.composerText.value =
+        draft.defaultText ||
+        (draft.target && draft.target.shapeName
+          ? `请将旧版 PPT 中的「${draft.target.shapeName}」模块原样保留并恢复到新版第 ${state.currentSlide} 页对应位置`
+          : `请将旧版 PPT 圈选区域中的此模块原样保留并恢复到新版第 ${state.currentSlide} 页对应位置`)
+    } else {
+      el.composerText.value = draft.defaultText || ''
+    }
     el.composer.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
     el.composerText.focus()
+    if (el.composerText.value) {
+      const len = el.composerText.value.length
+      el.composerText.setSelectionRange(len, len)
+    }
   }
 
   function closeComposer() {
@@ -945,12 +1082,110 @@
     }
   }
 
+  function getSelectedHistorySnapshot() {
+    if (!state.historySnapshots || state.historySnapshots.length === 0) return null
+    const found = state.historySnapshots.find((s) => s.id === state.selectedHistoryId)
+    return found || state.historySnapshots[0]
+  }
+
   function hasPrevForSlide(slideIndex) {
+    const diskSnap = getSelectedHistorySnapshot()
+    if (diskSnap && state.deck) {
+      return slideIndex >= 1 && slideIndex <= diskSnap.slideCount
+    }
     const snap = state.prevSnapshot
     if (!snap || !state.deck) return false
     if (snap.deckPath.toLowerCase() !== state.deck.deckPath.toLowerCase()) return false
     if (snap.contentFormat === 'html') return snap.fullHtml.has(slideIndex)
     return snap.fullImages.has(slideIndex)
+  }
+
+  async function fetchHistorySlideContent(snap, slideIndex) {
+    if (!state.deck || !snap) return null
+    const key = `${snap.id}:${slideIndex}`
+    if (state.historyContentCache.has(key)) return state.historyContentCache.get(key)
+
+    const deckPath = state.deck.deckPath
+    if (snap.contentFormat === 'html') {
+      const first = await bridge.request('history.slide', {
+        deckPath,
+        snapshotId: snap.id,
+        slideIndex,
+        kind: 'full',
+        chunkIndex: 0
+      })
+      const chunks = [first.htmlChunk || '']
+      const total = first.totalChunks || 1
+      for (let i = 1; i < total; i++) {
+        const next = await bridge.request('history.slide', {
+          deckPath,
+          snapshotId: snap.id,
+          slideIndex,
+          kind: 'full',
+          chunkIndex: i
+        })
+        chunks.push(next.htmlChunk || '')
+      }
+      const val = { format: 'html', html: chunks.join('') }
+      state.historyContentCache.set(key, val)
+      return val
+    }
+
+    const res = await bridge.request('history.slide', {
+      deckPath,
+      snapshotId: snap.id,
+      slideIndex,
+      kind: 'full'
+    })
+    const val = { format: 'image', dataUrl: res.dataUrl || '' }
+    state.historyContentCache.set(key, val)
+    return val
+  }
+
+  function renderHistoryControls() {
+    const snaps = state.historySnapshots || []
+    const hasMemoryPrev = Boolean(
+      state.prevSnapshot && state.deck && state.prevSnapshot.deckPath.toLowerCase() === state.deck.deckPath.toLowerCase()
+    )
+    const show = Boolean(state.deck && (snaps.length > 0 || hasMemoryPrev))
+    if (el.historyControls) el.historyControls.hidden = !show
+    if (!show) {
+      state.restorePickMode = false
+      if (el.restoreBanner) el.restoreBanner.hidden = true
+      el.stageCanvas.classList.remove('is-restore-pick')
+      return
+    }
+
+    if (el.historySelect) {
+      el.historySelect.innerHTML = ''
+      if (snaps.length > 0) {
+        snaps.forEach((s, i) => {
+          const opt = document.createElement('option')
+          opt.value = s.id
+          const shortTime = s.label.length >= 16 ? s.label.slice(5, 16) : s.label
+          opt.textContent = i === 0 ? `上一版 · ${shortTime}` : `旧版 #${i + 1} · ${shortTime}`
+          if (s.id === state.selectedHistoryId) opt.selected = true
+          el.historySelect.appendChild(opt)
+        })
+        el.historySelect.hidden = false
+      } else {
+        el.historySelect.hidden = true
+      }
+    }
+
+    const activeSnap = getSelectedHistorySnapshot()
+    if (el.btnRestorePick) {
+      el.btnRestorePick.hidden = !activeSnap
+      el.btnRestorePick.classList.toggle('active', Boolean(activeSnap && state.restorePickMode))
+      el.btnRestorePick.textContent = state.restorePickMode ? '退出旧版' : '圈选恢复'
+    }
+    if (el.restoreBanner) {
+      el.restoreBanner.hidden = !Boolean(activeSnap && state.restorePickMode)
+      if (activeSnap && state.restorePickMode && el.restoreBannerText) {
+        el.restoreBannerText.textContent = `正在查看旧版「${activeSnap.label}」(第 ${state.currentSlide}/${activeSnap.slideCount} 页) — 单击或拖框圈选被删内容保留回新版`
+      }
+    }
+    el.stageCanvas.classList.toggle('is-restore-pick', Boolean(activeSnap && state.restorePickMode))
   }
 
   function applyCompareSplit(pct) {
@@ -960,37 +1195,75 @@
     el.compareDivider.setAttribute('aria-valuenow', String(Math.round(clamped)))
     const afterBadge = el.compareOverlay.querySelector('.compare-badge-after')
     const beforeBadge = el.compareOverlay.querySelector('.compare-badge-before')
-    if (beforeBadge) beforeBadge.hidden = clamped < 8
-    if (afterBadge) afterBadge.hidden = clamped > 92
+    if (beforeBadge) beforeBadge.hidden = state.restorePickMode || clamped < 8
+    if (afterBadge) afterBadge.hidden = state.restorePickMode || clamped > 92
   }
 
   function renderCompareOverlay() {
+    renderHistoryControls()
     const avail = hasPrevForSlide(state.currentSlide)
     el.btnCompare.hidden = !avail
-    el.btnCompare.classList.toggle('active', avail && state.compareMode)
-    const active = avail && (state.compareMode || state.comparePeek)
+    el.btnCompare.classList.toggle('active', avail && state.compareMode && !state.restorePickMode)
+    const active = avail && (state.restorePickMode || state.compareMode || state.comparePeek)
     el.compareOverlay.hidden = !active
     if (!active) return
 
-    const snap = state.prevSnapshot
-    if (snap.contentFormat === 'html') {
-      el.prevSlideImg.hidden = true
-      el.prevSlideHtmlHost.hidden = false
-      const aspect =
-        state.deck && state.deck.slideSize && state.deck.slideSize.width && state.deck.slideSize.height
-          ? `${state.deck.slideSize.width} / ${state.deck.slideSize.height}`
-          : '16 / 9'
-      el.prevSlideHtmlHost.style.aspectRatio = aspect
-      prevStageStyleEl.textContent = snap.sharedCss || ''
-      prevStageScaleRoot.innerHTML = snap.fullHtml.get(state.currentSlide) || ''
+    const diskSnap = getSelectedHistorySnapshot()
+    if (diskSnap) {
+      const key = `${diskSnap.id}:${state.currentSlide}`
+      const cached = state.historyContentCache.get(key)
+      if (!cached) {
+        const targetSlide = state.currentSlide
+        const targetSnapId = diskSnap.id
+        void fetchHistorySlideContent(diskSnap, targetSlide)
+          .then(() => {
+            if (state.currentSlide === targetSlide && getSelectedHistorySnapshot()?.id === targetSnapId) {
+              renderCompareOverlay()
+            }
+          })
+          .catch((err) => {
+            showToast(`加载历史版本第 ${targetSlide} 页失败：${err.message || err}`, 3200)
+          })
+        return
+      }
+
+      if (cached.format === 'html') {
+        el.prevSlideImg.hidden = true
+        el.prevSlideHtmlHost.hidden = false
+        const aspect =
+          diskSnap.slideSize && diskSnap.slideSize.width && diskSnap.slideSize.height
+            ? `${diskSnap.slideSize.width} / ${diskSnap.slideSize.height}`
+            : '16 / 9'
+        el.prevSlideHtmlHost.style.aspectRatio = aspect
+        prevStageStyleEl.textContent = diskSnap.sharedCss || ''
+        prevStageScaleRoot.innerHTML = cached.html || ''
+      } else {
+        el.prevSlideHtmlHost.hidden = true
+        el.prevSlideImg.hidden = false
+        el.prevSlideImg.src = cached.dataUrl || ''
+      }
     } else {
-      el.prevSlideHtmlHost.hidden = true
-      el.prevSlideImg.hidden = false
-      el.prevSlideImg.src = snap.fullImages.get(state.currentSlide) || ''
+      const snap = state.prevSnapshot
+      if (snap.contentFormat === 'html') {
+        el.prevSlideImg.hidden = true
+        el.prevSlideHtmlHost.hidden = false
+        const aspect =
+          state.deck && state.deck.slideSize && state.deck.slideSize.width && state.deck.slideSize.height
+            ? `${state.deck.slideSize.width} / ${state.deck.slideSize.height}`
+            : '16 / 9'
+        el.prevSlideHtmlHost.style.aspectRatio = aspect
+        prevStageStyleEl.textContent = snap.sharedCss || ''
+        prevStageScaleRoot.innerHTML = snap.fullHtml.get(state.currentSlide) || ''
+      } else {
+        el.prevSlideHtmlHost.hidden = true
+        el.prevSlideImg.hidden = false
+        el.prevSlideImg.src = snap.fullImages.get(state.currentSlide) || ''
+      }
     }
 
-    el.compareDivider.hidden = state.comparePeek && !state.compareMode
-    applyCompareSplit(state.comparePeek ? 100 : state.compareSplit)
+    const fullOldView = state.restorePickMode || (state.comparePeek && !state.compareMode)
+    el.compareDivider.hidden = fullOldView
+    applyCompareSplit(fullOldView ? 100 : state.compareSplit)
     updateStageHtmlScale()
   }
 
@@ -1139,10 +1412,17 @@
       state.fullImages.clear()
       state.fullHtml.clear()
       state.thumbImages.clear()
+      state.historySnapshots = Array.isArray(result.historySnapshots) ? result.historySnapshots : []
+      state.historyContentCache.clear()
       if (!isSameDeck) {
         state.selectedCommentId = null
         state.editingCommentId = null
         state.currentSlide = 1
+        state.restorePickMode = false
+        state.compareMode = false
+        state.selectedHistoryId = state.historySnapshots[0] ? state.historySnapshots[0].id : null
+      } else if (!state.historySnapshots.some((s) => s.id === state.selectedHistoryId)) {
+        state.selectedHistoryId = state.historySnapshots[0] ? state.historySnapshots[0].id : null
       }
       if (result.renderer === 'officecli-html') {
         stageStyleEl.textContent = result.sharedCss || ''
@@ -1231,17 +1511,27 @@
     if (typeof state.draft.w === 'number') payload.w = state.draft.w
     if (typeof state.draft.h === 'number') payload.h = state.draft.h
     if (state.draft.target) payload.target = state.draft.target
+    if (state.draft.restoreFrom) {
+      payload.restoreFrom = state.draft.restoreFrom
+      payload.source = 'restore-from-history'
+    }
 
     try {
       const res = await bridge.request('comments.add', payload)
       state.deck.commentsDoc = res.commentsDoc
       state.selectedCommentId = res.addedId
+      const wasRestore = Boolean(state.draft.restoreFrom)
       closeComposer()
       renderHeaderMeta()
       renderMarkers()
       renderFilmstrip()
       renderCommentsList()
-      showToast(`已写入批注 ${res.addedId} 到本地 JSON`)
+      showToast(
+        wasRestore
+          ? `已添加旧版恢复指令 ${res.addedId}（点「复制给 AI」即可让 AI 从备份 PPT 原样取回）`
+          : `已写入批注 ${res.addedId} 到本地 JSON`,
+        wasRestore ? 3400 : 2400
+      )
     } catch (err) {
       console.error('[ppt-review] comments.add failed:', err)
       const detail = err && err.code ? `${err.code}: ${err.message || err}` : (err && err.message) || String(err)
@@ -1338,14 +1628,21 @@
       return
     }
 
-    const meta = currentSlideMeta()
-    const hit = meta ? hitTestLocal(meta.shapes, x, y) : null
+    const activeMeta = (() => {
+      if (state.restorePickMode) {
+        const snap = getSelectedHistorySnapshot()
+        return snap ? (snap.slides || []).find((s) => s.index === state.currentSlide) || null : null
+      }
+      return currentSlideMeta()
+    })()
+    const hit = activeMeta ? hitTestLocal(activeMeta.shapes, x, y) : null
     if (hit) {
       el.shapeHover.style.left = `${hit.box.x}%`
       el.shapeHover.style.top = `${hit.box.y}%`
       el.shapeHover.style.width = `${hit.box.w}%`
       el.shapeHover.style.height = `${hit.box.h}%`
-      el.shapeHoverLabel.textContent = hit.textSnippet ? `${hit.shapeName}: ${hit.textSnippet}` : hit.shapeName
+      const prefix = state.restorePickMode ? '♻️ 旧版: ' : ''
+      el.shapeHoverLabel.textContent = hit.textSnippet ? `${prefix}${hit.shapeName}: ${hit.textSnippet}` : `${prefix}${hit.shapeName}`
       el.shapeHover.hidden = false
     } else {
       el.shapeHover.hidden = true
@@ -1379,17 +1676,31 @@
     } catch {}
 
     const { x, y } = clientToPct(e.clientX, e.clientY)
-    const meta = currentSlideMeta()
+    const activeSnap = state.restorePickMode ? getSelectedHistorySnapshot() : null
+    const meta = activeSnap
+      ? (activeSnap.slides || []).find((s) => s.index === state.currentSlide) || null
+      : currentSlideMeta()
+    const buildRestoreRef = (target) =>
+      activeSnap
+        ? {
+            snapshotId: activeSnap.id,
+            snapshotLabel: activeSnap.label,
+            snapshotPptxPath: activeSnap.pptxPath,
+            sourceSlide: state.currentSlide,
+            ...(target?.shapeName ? { shapeName: target.shapeName } : {}),
+            ...(target?.textSnippet ? { textSnippet: target.textSnippet } : {})
+          }
+        : undefined
     if (drag.isBox) {
       const bx = round1(Math.min(drag.startX, x))
       const by = round1(Math.min(drag.startY, y))
       const bw = round1(Math.abs(x - drag.startX))
       const bh = round1(Math.abs(y - drag.startY))
       const target = meta ? hitTestLocal(meta.shapes, bx, by, bw, bh) : null
-      openComposer({ kind: 'box', x: bx, y: by, w: bw, h: bh, target })
+      openComposer({ kind: 'box', x: bx, y: by, w: bw, h: bh, target, restoreFrom: buildRestoreRef(target) })
     } else {
       const target = meta ? hitTestLocal(meta.shapes, x, y) : null
-      openComposer({ kind: 'pin', x, y, target })
+      openComposer({ kind: 'pin', x, y, target, restoreFrom: buildRestoreRef(target) })
     }
   })
 
@@ -1443,6 +1754,7 @@
   if (el.aiScopeSelect) {
     el.aiScopeSelect.addEventListener('change', () => {
       state.aiScope = el.aiScopeSelect.value || 'comments'
+      savePref(AI_SCOPE_KEY, state.aiScope)
       renderHeaderMeta()
     })
   }
@@ -1522,12 +1834,77 @@
     })
   }
 
-  // Before/After Compare toggle & divider drag
+  // History version selector, Before/After Compare & Selective Restore Mode
+  if (el.historySelect) {
+    el.historySelect.addEventListener('change', () => {
+      state.selectedHistoryId = el.historySelect.value || null
+      renderCompareOverlay()
+    })
+  }
+
   el.btnCompare.addEventListener('click', () => {
     if (!hasPrevForSlide(state.currentSlide)) return
+    state.restorePickMode = false
     state.compareMode = !state.compareMode
     renderCompareOverlay()
   })
+
+  if (el.btnRestorePick) {
+    el.btnRestorePick.addEventListener('click', () => {
+      const snap = getSelectedHistorySnapshot()
+      if (!snap) return
+      state.restorePickMode = !state.restorePickMode
+      if (state.restorePickMode) {
+        state.compareMode = false
+        showToast('已进入旧版画面：单击或拖框圈选要保留回新版 PPT 的模块', 3200)
+      }
+      renderCompareOverlay()
+    })
+  }
+
+  if (el.btnRestoreExit) {
+    el.btnRestoreExit.addEventListener('click', () => {
+      state.restorePickMode = false
+      renderCompareOverlay()
+    })
+  }
+
+  if (el.btnRestoreWholeSlide) {
+    el.btnRestoreWholeSlide.addEventListener('click', () => {
+      const snap = getSelectedHistorySnapshot()
+      if (!snap) return
+      openComposer({
+        kind: 'slide',
+        defaultText: `请将旧版「${snap.label}」第 ${state.currentSlide} 页的完整模块内容保留并恢复到新版第 ${state.currentSlide} 页`,
+        restoreFrom: {
+          snapshotId: snap.id,
+          snapshotLabel: snap.label,
+          snapshotPptxPath: snap.pptxPath,
+          sourceSlide: state.currentSlide
+        }
+      })
+    })
+  }
+
+  if (el.btnRestoreFullDeck) {
+    el.btnRestoreFullDeck.addEventListener('click', async () => {
+      const snap = getSelectedHistorySnapshot()
+      if (!snap || !state.deck) return
+      const ok = window.confirm(
+        `确认将整份 PPT 回滚到老版本「${snap.label}」吗？\n\n提示：系统会先自动备份当前版本，随时可以再切回来。`
+      )
+      if (!ok) return
+      try {
+        await bridge.request('history.restore', { deckPath: state.deck.deckPath, snapshotId: snap.id })
+        state.restorePickMode = false
+        state.compareMode = false
+        showToast(`已回滚到「${snap.label}」，正在刷新幻灯片…`, 3000)
+        await openDeck(state.deck.deckPath, true)
+      } catch (err) {
+        showToast(`回滚失败：${err.message || err}`, 4500)
+      }
+    })
+  }
 
   let compareDragId = null
   el.compareDivider.addEventListener('pointerdown', (e) => {
@@ -1699,6 +2076,7 @@
 
   el.chkShowResolved.addEventListener('change', () => {
     state.showResolved = el.chkShowResolved.checked
+    savePref(SHOW_RESOLVED_KEY, state.showResolved ? '1' : '0')
     renderMarkers()
     renderCommentsList()
   })
@@ -1772,6 +2150,12 @@
   })
 
   document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && state.settingsOpen) {
+      e.preventDefault()
+      closeSettings()
+      return
+    }
+    if (state.settingsOpen) return
     const tag = (e.target && e.target.tagName) || ''
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
     if (!state.deck) return
@@ -1792,6 +2176,15 @@
       state.comparePeek = true
       renderCompareOverlay()
     } else if (e.key === 'Escape') {
+      if (state.settingsOpen) {
+        closeSettings()
+        return
+      }
+      if (state.restorePickMode) {
+        state.restorePickMode = false
+        renderCompareOverlay()
+        return
+      }
       if (state.compareMode) {
         state.compareMode = false
         renderCompareOverlay()
@@ -1842,6 +2235,451 @@
       renderCommentsList()
     }
   })
+
+  // ===== Settings Modal Controller =====
+  function formatBytes(bytes) {
+    const b = Number(bytes || 0)
+    if (b < 1024) return `${b} B`
+    if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`
+    return `${(b / (1024 * 1024)).toFixed(2)} MB`
+  }
+
+  function setSettingsTab(tab) {
+    state.settingsTab = tab
+    if (el.settingsNav) {
+      for (const btn of el.settingsNav.querySelectorAll('.settings-nav-item')) {
+        btn.classList.toggle('active', btn.dataset.tab === tab)
+      }
+    }
+    for (const key of ['guide', 'ui', 'mcp', 'data', 'about']) {
+      const panel = $(`settings-panel-${key}`)
+      if (panel) panel.classList.toggle('active', key === tab)
+    }
+  }
+
+  function syncSettingsUiControls() {
+    const curTheme = window.pptReviewTheme ? window.pptReviewTheme.get() : 'system'
+    if (el.prefThemeSeg) {
+      for (const btn of el.prefThemeSeg.querySelectorAll('.seg-btn')) {
+        btn.classList.toggle('active', btn.dataset.theme === curTheme)
+      }
+    }
+    if (el.prefDensitySeg) {
+      for (const btn of el.prefDensitySeg.querySelectorAll('.seg-btn')) {
+        btn.classList.toggle('active', btn.dataset.density === state.density)
+      }
+    }
+    if (el.prefEngineSelect) el.prefEngineSelect.value = state.engine
+    if (el.prefAiScopeSelect) el.prefAiScopeSelect.value = state.aiScope
+    if (el.prefAutoRefresh) el.prefAutoRefresh.checked = state.autoRefresh
+    if (el.prefShowResolved) el.prefShowResolved.checked = state.showResolved
+  }
+
+  function renderIntegrationsList(list) {
+    if (!el.settingsMcpList) return
+    el.settingsMcpList.innerHTML = ''
+    for (const item of list || []) {
+      const row = document.createElement('div')
+      row.className = 'integration-item'
+
+      const main = document.createElement('div')
+      main.className = 'integration-main'
+      const titleRow = document.createElement('div')
+      titleRow.className = 'integration-title-row'
+
+      const dot = document.createElement('span')
+      dot.className = `status-dot${item.installed ? ' installed' : ''}`
+      const title = document.createElement('span')
+      title.className = 'settings-row-title'
+      title.textContent = item.name
+      const pill = document.createElement('span')
+      pill.className = `meta-pill${item.installed ? ' meta-pill-green' : ''}`
+      pill.textContent = item.installed ? '已安装' : '未配置'
+      titleRow.append(dot, title, pill)
+
+      const desc = document.createElement('div')
+      desc.className = 'settings-row-desc'
+      desc.textContent = item.description
+
+      const cfg = document.createElement('div')
+      cfg.className = 'settings-row-desc mono-text'
+      cfg.textContent = item.configPath
+
+      main.append(titleRow, desc, cfg)
+
+      const btns = document.createElement('div')
+      btns.className = 'row-btns'
+
+      const btnInstall = document.createElement('button')
+      btnInstall.type = 'button'
+      btnInstall.className = item.installed ? 'btn btn-xs' : 'btn btn-xs btn-primary'
+      btnInstall.textContent = item.installed ? '重新同步' : '一键安装'
+      btnInstall.addEventListener('click', async () => {
+        btnInstall.disabled = true
+        btnInstall.textContent = '处理中…'
+        try {
+          const res = await bridge.request('settings.mcpInstall', { id: item.id }, { timeoutMs: 60_000 })
+          showToast(res.message || '安装完成', 3200)
+          if (res.integrations) renderIntegrationsList(res.integrations)
+        } catch (err) {
+          showToast(`安装失败：${err.message || err}`, 4200)
+          btnInstall.disabled = false
+          btnInstall.textContent = item.installed ? '重新同步' : '一键安装'
+        }
+      })
+      btns.appendChild(btnInstall)
+
+      if (item.installed) {
+        const btnUninst = document.createElement('button')
+        btnUninst.type = 'button'
+        btnUninst.className = 'btn btn-xs btn-danger-outline'
+        btnUninst.textContent = '卸载'
+        btnUninst.addEventListener('click', async () => {
+          if (!window.confirm(`确认卸载「${item.name}」吗？`)) return
+          btnUninst.disabled = true
+          btnUninst.textContent = '卸载中…'
+          try {
+            const res = await bridge.request('settings.mcpUninstall', { id: item.id }, { timeoutMs: 40_000 })
+            showToast(res.message || '已卸载', 3000)
+            if (res.integrations) renderIntegrationsList(res.integrations)
+          } catch (err) {
+            showToast(`卸载失败：${err.message || err}`, 4000)
+            btnUninst.disabled = false
+            btnUninst.textContent = '卸载'
+          }
+        })
+        btns.appendChild(btnUninst)
+      }
+
+      row.append(main, btns)
+      el.settingsMcpList.appendChild(row)
+    }
+  }
+
+  function renderDataAndPaths(data) {
+    if (!data) return
+    const u = data.usage || {}
+    if (el.usageCacheVal) el.usageCacheVal.textContent = formatBytes(u.cache?.bytes || 0)
+    if (el.usageCacheSub) el.usageCacheSub.textContent = `${u.cache?.files || 0} 个缓存文件，清理后下次按需重建`
+    if (el.usageHistoryVal) el.usageHistoryVal.textContent = formatBytes(u.history?.bytes || 0)
+    if (el.usageHistorySub) {
+      const deckCount = (u.history?.decks || []).length
+      el.usageHistorySub.textContent = `${deckCount} 份 PPT · 每份最多存 ${u.history?.maxPerDeck || 5} 版老版本`
+    }
+    if (el.usageRecentVal) el.usageRecentVal.textContent = `${u.recentCount || 0} 项`
+
+    if (el.settingsHistoryDecks) {
+      el.settingsHistoryDecks.innerHTML = ''
+      const hDecks = u.history?.decks || []
+      if (hDecks.length === 0) {
+        const empty = document.createElement('div')
+        empty.className = 'settings-loading'
+        empty.textContent = '暂无已保存的历史版本快照（打开并修改 PPT 后会自动留存，最多 5 版）'
+        el.settingsHistoryDecks.appendChild(empty)
+      } else {
+        for (const hd of hDecks) {
+          const row = document.createElement('div')
+          row.className = 'settings-row'
+          const left = document.createElement('div')
+          left.style.minWidth = '0'
+          const t = document.createElement('div')
+          t.className = 'settings-row-title'
+          t.textContent = `${hd.deckName}（${hd.snapshotCount} 个快照 · ${formatBytes(hd.bytes)}）`
+          const d = document.createElement('div')
+          d.className = 'settings-row-desc mono-text'
+          d.textContent = hd.deckPath
+          left.append(t, d)
+
+          const btnDel = document.createElement('button')
+          btnDel.type = 'button'
+          btnDel.className = 'btn btn-xs btn-danger-outline'
+          btnDel.textContent = '清除此 PPT 快照'
+          btnDel.addEventListener('click', async () => {
+            if (!window.confirm(`确认清除「${hd.deckName}」的全部历史版本快照吗？（不会删除原 PPT 文件）`)) return
+            await bridge.request('settings.clearDeckHistory', { deckPath: hd.deckPath })
+            showToast(`已清除 ${hd.deckName} 的历史快照`)
+            if (state.deck && state.deck.deckPath.toLowerCase() === hd.deckPath.toLowerCase()) {
+              state.historySnapshots = []
+              state.restorePickMode = false
+              renderCompareOverlay()
+            }
+            void loadSettingsData()
+          })
+          row.append(left, btnDel)
+          el.settingsHistoryDecks.appendChild(row)
+        }
+      }
+    }
+
+    if (el.settingsPathsList && data.paths) {
+      el.settingsPathsList.innerHTML = ''
+      const p = data.paths
+      const rows = [
+        { label: '程序安装目录', value: p.appDir },
+        { label: '历史老版本快照目录（每份最多 5 版）', value: p.historyDir },
+        { label: '幻灯片渲染缓存目录', value: p.cacheDir },
+        { label: '配置文件 (state.json)', value: p.stateFile },
+        { label: '正版 PowerPoint 插件目录', value: p.officeAddinDir },
+        { label: 'Orca 侧边栏插件目录', value: p.orcaPluginDir },
+        { label: '内嵌 / 系统 officecli 引擎', value: p.officeCliPath || '未检测到 officecli' }
+      ]
+      if (state.deck && state.deck.commentsPath) {
+        rows.unshift({ label: '当前 PPT 批注 JSON', value: state.deck.commentsPath })
+      }
+      for (const r of rows) {
+        const row = document.createElement('div')
+        row.className = 'settings-row'
+        const left = document.createElement('div')
+        left.style.minWidth = '0'
+        const t = document.createElement('div')
+        t.className = 'settings-row-title'
+        t.textContent = r.label
+        const v = document.createElement('div')
+        v.className = 'settings-row-desc mono-text'
+        v.textContent = r.value
+        left.append(t, v)
+
+        const btns = document.createElement('div')
+        btns.className = 'row-btns'
+        if (r.value && !r.value.startsWith('未检测')) {
+          const btnCopy = document.createElement('button')
+          btnCopy.type = 'button'
+          btnCopy.className = 'btn btn-xs btn-ghost'
+          btnCopy.textContent = '复制'
+          btnCopy.addEventListener('click', async () => {
+            const ok = await copyText(r.value)
+            showToast(ok ? '已复制路径' : '复制失败')
+          })
+          const btnOpen = document.createElement('button')
+          btnOpen.type = 'button'
+          btnOpen.className = 'btn btn-xs'
+          btnOpen.textContent = '打开位置'
+          btnOpen.addEventListener('click', () => {
+            void bridge.request('settings.openPath', { targetPath: r.value })
+          })
+          btns.append(btnCopy, btnOpen)
+        }
+        row.append(left, btns)
+        el.settingsPathsList.appendChild(row)
+      }
+    }
+  }
+
+  async function loadSettingsData() {
+    try {
+      const data = await bridge.request('settings.info')
+      state.settingsData = data
+      const app = data.app || {}
+      const verText = `v${app.version || '0.4.0'}`
+      if (el.settingsVerPill) el.settingsVerPill.textContent = verText
+      if (el.aboutVersion) el.aboutVersion.textContent = verText
+      if (el.aboutAuthor) el.aboutAuthor.textContent = `${app.author || 'JinSunny0908'} · ${app.license || 'MIT'} 开源协议`
+      if (el.aboutGithubUrl) el.aboutGithubUrl.textContent = app.githubUrl || 'https://github.com/JinSunny0908/ppt-review'
+      if (el.aboutEnv) {
+        el.aboutEnv.textContent = `Node ${app.nodeVersion || '—'} · ${app.platform || '—'} · officecli (${app.officeCliSource || 'none'})`
+      }
+      if (el.settingsMcpSnippet) {
+        el.settingsMcpSnippet.textContent = JSON.stringify(
+          {
+            mcpServers: {
+              'ppt-review': {
+                command: 'ppt-review-mcp',
+                args: []
+              }
+            }
+          },
+          null,
+          2
+        )
+      }
+      renderIntegrationsList(data.integrations || [])
+      renderDataAndPaths(data)
+    } catch (err) {
+      showToast(`加载设置信息失败：${err.message || err}`, 3500)
+    }
+  }
+
+  function openSettings(tab = 'guide') {
+    state.settingsOpen = true
+    if (el.settingsModal) el.settingsModal.hidden = false
+    setSettingsTab(tab)
+    syncSettingsUiControls()
+    void loadSettingsData()
+  }
+
+  function closeSettings() {
+    state.settingsOpen = false
+    if (el.settingsModal) el.settingsModal.hidden = true
+  }
+
+  if (el.btnOpenSettings) el.btnOpenSettings.addEventListener('click', () => openSettings(state.settingsTab || 'guide'))
+  if (el.btnCloseSettings) el.btnCloseSettings.addEventListener('click', closeSettings)
+  if (el.settingsModal) {
+    el.settingsModal.addEventListener('click', (e) => {
+      if (e.target === el.settingsModal) closeSettings()
+    })
+  }
+  if (el.settingsNav) {
+    el.settingsNav.addEventListener('click', (e) => {
+      const btn = e.target.closest('.settings-nav-item')
+      if (!btn || !btn.dataset.tab) return
+      setSettingsTab(btn.dataset.tab)
+    })
+  }
+  if (el.prefThemeSeg) {
+    el.prefThemeSeg.addEventListener('click', (e) => {
+      const btn = e.target.closest('.seg-btn')
+      if (!btn || !btn.dataset.theme) return
+      if (window.pptReviewTheme) window.pptReviewTheme.set(btn.dataset.theme)
+      syncSettingsUiControls()
+      showToast(`已切换外观：${btn.textContent}`)
+    })
+  }
+  if (el.prefDensitySeg) {
+    el.prefDensitySeg.addEventListener('click', (e) => {
+      const btn = e.target.closest('.seg-btn')
+      if (!btn || !btn.dataset.density) return
+      state.density = applyDensity(btn.dataset.density)
+      syncSettingsUiControls()
+      scheduleLayout()
+    })
+  }
+  if (el.prefEngineSelect) {
+    el.prefEngineSelect.addEventListener('change', async () => {
+      const next = el.prefEngineSelect.value === 'powerpoint-com' ? 'powerpoint-com' : 'officecli'
+      state.engine = next
+      el.engineSelect.value = next
+      try {
+        await bridge.request('settings.setEngine', { engine: next })
+        showToast(`默认渲染引擎已设为 ${next === 'officecli' ? 'officecli' : 'PowerPoint COM'}`)
+      } catch {}
+    })
+  }
+  if (el.prefAiScopeSelect) {
+    el.prefAiScopeSelect.addEventListener('change', () => {
+      state.aiScope = el.prefAiScopeSelect.value || 'comments'
+      savePref(AI_SCOPE_KEY, state.aiScope)
+      if (el.aiScopeSelect) el.aiScopeSelect.value = state.aiScope
+      renderHeaderMeta()
+      showToast('已更新默认「复制给 AI」范围')
+    })
+  }
+  if (el.prefAutoRefresh) {
+    el.prefAutoRefresh.addEventListener('change', () => {
+      state.autoRefresh = el.prefAutoRefresh.checked
+      savePref(AUTO_REFRESH_KEY, state.autoRefresh ? '1' : '0')
+      if (el.chkAutoRefresh) el.chkAutoRefresh.checked = state.autoRefresh
+    })
+  }
+  if (el.prefShowResolved) {
+    el.prefShowResolved.addEventListener('change', () => {
+      state.showResolved = el.prefShowResolved.checked
+      savePref(SHOW_RESOLVED_KEY, state.showResolved ? '1' : '0')
+      if (el.chkShowResolved) el.chkShowResolved.checked = state.showResolved
+      renderMarkers()
+      renderCommentsList()
+    })
+  }
+  if (el.btnRefreshMcp) el.btnRefreshMcp.addEventListener('click', () => void loadSettingsData())
+  if (el.btnRefreshData) el.btnRefreshData.addEventListener('click', () => void loadSettingsData())
+  if (el.btnCopyMcpSnippet) {
+    el.btnCopyMcpSnippet.addEventListener('click', async () => {
+      const ok = await copyText(el.settingsMcpSnippet ? el.settingsMcpSnippet.textContent : '')
+      showToast(ok ? '已复制通用 stdio MCP 配置 JSON' : '复制失败')
+    })
+  }
+  if (el.btnClearCache) {
+    el.btnClearCache.addEventListener('click', async () => {
+      if (!window.confirm('确认清理所有幻灯片渲染缓存吗？（不会删除 PPT、批注或历史快照，下次打开自动重建）')) return
+      const res = await bridge.request('settings.clearCache')
+      showToast(`已清理 ${res.removedEntries || 0} 个渲染缓存目录`)
+      void loadSettingsData()
+    })
+  }
+  if (el.btnClearHistory) {
+    el.btnClearHistory.addEventListener('click', async () => {
+      if (!window.confirm('确认清空全部 PPT 的历史老版本快照吗？（不会删除原 PPT 文件和批注 JSON）')) return
+      const res = await bridge.request('settings.clearHistory')
+      state.historySnapshots = []
+      state.historyContentCache.clear()
+      state.restorePickMode = false
+      renderCompareOverlay()
+      showToast(`已清空 ${res.removedDecks || 0} 份 PPT 的历史版本快照`)
+      void loadSettingsData()
+    })
+  }
+  if (el.btnClearRecent) {
+    el.btnClearRecent.addEventListener('click', async () => {
+      await bridge.request('settings.clearRecent')
+      showToast('已清空最近打开记录')
+      void refreshWorkspaceDecks(false)
+      void loadSettingsData()
+    })
+  }
+  if (el.btnOpenAuthor) {
+    el.btnOpenAuthor.addEventListener('click', () => {
+      const url = state.settingsData?.app?.authorUrl || 'https://github.com/JinSunny0908'
+      void bridge.request('settings.openUrl', { url })
+    })
+  }
+  if (el.btnOpenGithub) {
+    el.btnOpenGithub.addEventListener('click', () => {
+      const url = state.settingsData?.app?.githubUrl || 'https://github.com/JinSunny0908/ppt-review'
+      void bridge.request('settings.openUrl', { url })
+    })
+  }
+  if (el.btnCopyGithub) {
+    el.btnCopyGithub.addEventListener('click', async () => {
+      const url = state.settingsData?.app?.githubUrl || 'https://github.com/JinSunny0908/ppt-review'
+      const ok = await copyText(url)
+      showToast(ok ? '已复制 GitHub 仓库地址' : '复制失败')
+    })
+  }
+  if (el.btnCheckUpdate) {
+    el.btnCheckUpdate.addEventListener('click', async () => {
+      el.btnCheckUpdate.disabled = true
+      el.btnCheckUpdate.textContent = '检查中…'
+      try {
+        const res = await bridge.request('settings.checkUpdate', {}, { timeoutMs: 15_000 })
+        if (el.updateResultBox) {
+          el.updateResultBox.hidden = false
+          el.updateResultBox.innerHTML = ''
+          const head = document.createElement('div')
+          head.className = 'settings-sec-head'
+          const msg = document.createElement('strong')
+          if (res.error) {
+            msg.textContent = `检查更新失败：${res.error}`
+          } else if (res.hasUpdate) {
+            msg.textContent = `🎉 发现新版本 v${res.latestVersion}（当前 v${res.currentVersion}）`
+          } else {
+            msg.textContent = `✅ 当前已是最新版本 v${res.currentVersion}${res.latestVersion ? `（GitHub 最新 v${res.latestVersion}）` : ''}`
+          }
+          head.appendChild(msg)
+          const btnGo = document.createElement('button')
+          btnGo.type = 'button'
+          btnGo.className = res.hasUpdate ? 'btn btn-xs btn-primary' : 'btn btn-xs'
+          btnGo.textContent = res.hasUpdate ? '前往下载新版' : '查看 Releases'
+          btnGo.addEventListener('click', () => {
+            void bridge.request('settings.openUrl', { url: res.downloadUrl || res.releaseUrl })
+          })
+          head.appendChild(btnGo)
+          el.updateResultBox.appendChild(head)
+
+          if (res.releaseNotes) {
+            const notes = document.createElement('div')
+            notes.className = 'update-notes'
+            notes.textContent = res.releaseNotes
+            el.updateResultBox.appendChild(notes)
+          }
+        }
+      } catch (err) {
+        showToast(`检查更新失败：${err.message || err}`, 3500)
+      } finally {
+        el.btnCheckUpdate.disabled = false
+        el.btnCheckUpdate.textContent = '检查更新'
+      }
+    })
+  }
 
   bridge.onHostEvent('workspace.changed', () => {
     void refreshWorkspaceDecks(false)

@@ -1,10 +1,37 @@
 export type CommentKind = 'pin' | 'box' | 'slide'
 export type CommentStatus = 'open' | 'resolved'
-export type CommentCategory = '文案' | '排版' | '视觉' | '数据' | '删减' | '其他'
-export type CommentSource = 'manual' | 'powerpoint-comment' | 'powerpoint-note'
+export type CommentCategory = '文案' | '排版' | '视觉' | '数据' | '删减' | '恢复' | '其他'
+export type CommentSource = 'manual' | 'powerpoint-comment' | 'powerpoint-note' | 'restore-from-history'
 export type PromptScope = 'comments' | 'notes' | 'all'
 export type RenderEnginePreference = 'auto' | 'officecli' | 'powerpoint-com'
 export type RendererKind = 'officecli-html' | 'powerpoint-com' | 'image-folder'
+export type ThemePreference = 'system' | 'dark' | 'light'
+
+export interface RestoreSourceRef {
+  snapshotId: string
+  snapshotLabel: string
+  snapshotPptxPath: string
+  sourceSlide: number
+  shapeName?: string
+  textSnippet?: string
+}
+
+export interface DeckSnapshotSummary {
+  id: string
+  label: string
+  savedAt: string
+  mtimeMs: number
+  size: number
+  sha1: string
+  slideCount: number
+  slideSize: DeckSize
+  renderer: RendererKind
+  contentFormat: 'html' | 'image'
+  sharedCss?: string
+  pptxPath: string
+  isCurrent: boolean
+  slides: SlideMeta[]
+}
 
 export interface SlideShapeBox {
   name: string
@@ -54,6 +81,7 @@ export interface PptComment {
   category: CommentCategory
   text: string
   target?: CommentTarget
+  restoreFrom?: RestoreSourceRef
   source?: CommentSource
   author?: string
   externalId?: string
@@ -116,6 +144,7 @@ export interface OpenDeckResult {
   slides: SlideMeta[]
   commentsDoc: PptCommentsDocument
   mtimeMs: number
+  historySnapshots?: DeckSnapshotSummary[]
 }
 
 export interface SlideImageResult {

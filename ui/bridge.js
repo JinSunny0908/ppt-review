@@ -31,17 +31,43 @@
     }
   }
 
+  const THEME_STORAGE_KEY = 'pptReview.theme'
+  let themeMq = null
+
+  function getSavedThemePref() {
+    try {
+      const v = localStorage.getItem(THEME_STORAGE_KEY)
+      if (v === 'dark' || v === 'light' || v === 'system') return v
+    } catch {}
+    return 'system'
+  }
+
+  function applyThemePreference(pref) {
+    const mode = pref === 'dark' || pref === 'light' ? pref : 'system'
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, mode)
+    } catch {}
+    if (!themeMq && window.matchMedia) {
+      themeMq = window.matchMedia('(prefers-color-scheme: dark)')
+      if (typeof themeMq.addEventListener === 'function') {
+        themeMq.addEventListener('change', () => {
+          if (getSavedThemePref() === 'system') applyThemePreference('system')
+        })
+      }
+    }
+    const dark = mode === 'dark' ? true : mode === 'light' ? false : Boolean(themeMq && themeMq.matches)
+    document.documentElement.classList.toggle('dark', dark)
+    document.documentElement.classList.toggle('light', !dark)
+    return mode
+  }
+
   function applyStandaloneTheme() {
-    const mq = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)')
-    const sync = () => {
-      const dark = mq ? mq.matches : false
-      document.documentElement.classList.toggle('dark', dark)
-      document.documentElement.classList.toggle('light', !dark)
-    }
-    sync()
-    if (mq && typeof mq.addEventListener === 'function') {
-      mq.addEventListener('change', sync)
-    }
+    applyThemePreference(getSavedThemePref())
+  }
+
+  window.pptReviewTheme = {
+    get: getSavedThemePref,
+    set: applyThemePreference
   }
 
   function createWebView2Bridge() {

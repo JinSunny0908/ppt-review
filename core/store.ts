@@ -11,10 +11,11 @@ import type {
   PptCommentsSummary,
   PptSpeakerNote,
   PromptScope,
+  RestoreSourceRef,
   SlideShapeBox
 } from './types.ts'
 
-const VALID_CATEGORIES = new Set<CommentCategory>(['文案', '排版', '视觉', '数据', '删减', '其他'])
+const VALID_CATEGORIES = new Set<CommentCategory>(['文案', '排版', '视觉', '数据', '删减', '恢复', '其他'])
 
 export function getCommentsPath(deckPath: string): string {
   const resolved = path.resolve(deckPath)
@@ -147,7 +148,10 @@ export function readCommentsDoc(
         category: normalizeCategory(item.category),
         text: item.text,
         ...(item.target && typeof item.target === 'object' ? { target: item.target } : {}),
-        ...(item.source === 'manual' || item.source === 'powerpoint-comment' ? { source: item.source } : {}),
+        ...(item.restoreFrom && typeof item.restoreFrom === 'object' ? { restoreFrom: item.restoreFrom } : {}),
+        ...(item.source === 'manual' || item.source === 'powerpoint-comment' || item.source === 'restore-from-history'
+          ? { source: item.source }
+          : {}),
         ...(typeof item.author === 'string' && item.author.trim() ? { author: item.author.trim() } : {}),
         ...(typeof item.externalId === 'string' && item.externalId.trim() ? { externalId: item.externalId.trim() } : {}),
         status: item.status === 'resolved' ? 'resolved' : 'open',
@@ -282,6 +286,8 @@ export function addCommentToDoc(
     category?: CommentCategory
     text: string
     target?: CommentTarget
+    restoreFrom?: RestoreSourceRef
+    source?: 'manual' | 'restore-from-history'
   }
 ): { doc: PptCommentsDocument; added: PptComment } {
   const trimmed = input.text.trim()
@@ -297,9 +303,11 @@ export function addCommentToDoc(
     ...(input.kind !== 'slide' && typeof input.y === 'number' ? { y: roundPct(input.y) } : {}),
     ...(input.kind === 'box' && typeof input.w === 'number' ? { w: roundPct(input.w) } : {}),
     ...(input.kind === 'box' && typeof input.h === 'number' ? { h: roundPct(input.h) } : {}),
-    category: normalizeCategory(input.category),
+    category: normalizeCategory(input.category || (input.restoreFrom ? '恢复' : undefined)),
     text: trimmed,
     ...(input.target ? { target: input.target } : {}),
+    ...(input.restoreFrom ? { restoreFrom: input.restoreFrom } : {}),
+    ...(input.source ? { source: input.source } : input.restoreFrom ? { source: 'restore-from-history' } : {}),
     status: 'open',
     createdAt: now,
     updatedAt: now
@@ -482,9 +490,17 @@ export function buildAiPrompt(
         const targetInfo = c.target
           ? ` | 命中元素: ${c.target.shapeName}${c.target.textSnippet ? `「${c.target.textSnippet}」` : ''}`
           : ''
-        const sourceTag = c.source === 'powerpoint-comment' ? ' [PPT批注]' : ''
+        const restoreInfo = c.restoreFrom
+          ? ` | 恢复自旧版「${c.restoreFrom.snapshotLabel}」第 ${c.restoreFrom.sourceSlide} 页（备份 PPT: ${c.restoreFrom.snapshotPptxPath}${c.restoreFrom.shapeName ? ` · 原元素: ${c.restoreFrom.shapeName}${c.restoreFrom.textSnippet ? `「${c.restoreFrom.textSnippet}」` : ''}` : ''}）`
+          : ''
+        const sourceTag =
+          c.source === 'powerpoint-comment'
+            ? ' [PPT批注]'
+            : c.source === 'restore-from-history'
+              ? ' [恢复旧版模块]'
+              : ''
         const statusTag = c.status === 'resolved' ? ' [已解决]' : ''
-        lines.push(`- [${c.id}] 第 ${c.slide} 页 [${c.category}]${sourceTag} ${loc}${targetInfo}${statusTag}：${c.text}`)
+        lines.push(`- [${c.id}] 第 ${c.slide} 页 [${c.category}]${sourceTag} ${loc}${targetInfo}${restoreInfo}${statusTag}：${c.text}`)
       }
     }
 
