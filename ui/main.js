@@ -19,6 +19,7 @@
     engine: 'officecli',
     hasOfficeCli: true,
     busy: false,
+    openRequestSeq: 0,
     currentSlide: 1,
     zoomIndex: 0,
     zoomLevels: ['fit', 100, 150, 200],
@@ -53,9 +54,6 @@
     chkAutoRefresh: $('chk-auto-refresh'),
     btnRerender: $('btn-rerender'),
     staleDot: $('stale-dot'),
-    btnTogglePath: $('btn-toggle-path'),
-    pathForm: $('path-form'),
-    pathInput: $('path-input'),
     jsonBar: $('json-bar'),
     jsonPathLabel: $('json-path-label'),
     btnCopyJsonPath: $('btn-copy-json-path'),
@@ -69,6 +67,7 @@
     btnEmptyRescan: $('btn-empty-rescan'),
     loadingState: $('loading-state'),
     loadingText: $('loading-text'),
+    btnLoadingPick: $('btn-loading-pick'),
     workspaceView: $('workspace-view'),
     btnPrev: $('btn-prev'),
     btnNext: $('btn-next'),
@@ -295,10 +294,7 @@
 
   function setBusy(busy) {
     state.busy = busy
-    el.deckSelect.disabled = busy
     el.engineSelect.disabled = busy
-    el.btnPickFile.disabled = busy
-    el.btnPickFolder.disabled = busy
     el.btnRerender.disabled = busy || !state.deck
   }
 
@@ -314,7 +310,7 @@
     const placeholder = document.createElement('option')
     placeholder.value = ''
     placeholder.textContent =
-      state.decks.length > 0 ? `选择工作区或最近 PPT (${state.decks.length})` : '当前工作区未发现 .pptx，点右上角打开'
+      state.decks.length > 0 ? `选择工作区或最近 PPT (${state.decks.length})` : '当前工作区未发现 .pptx，点右侧「打开 PPT」选择文件'
     el.deckSelect.appendChild(placeholder)
 
     for (const d of state.decks) {
@@ -1109,8 +1105,10 @@
   }
 
   async function openDeck(deckPath, force = false, options = {}) {
-    if (!deckPath || state.busy) return
     const silent = Boolean(options.silent)
+    if (!deckPath) return
+    if (silent && state.busy) return
+    const reqSeq = ++state.openRequestSeq
     const isSameDeck = Boolean(state.deck && state.deck.deckPath.toLowerCase() === deckPath.toLowerCase())
 
     if (force && isSameDeck) {
@@ -1135,6 +1133,7 @@
         { deckPath, force, engine: state.engine },
         { timeoutMs: 120_000 }
       )
+      if (reqSeq !== state.openRequestSeq) return
       state.deck = result
       state.stale = false
       state.fullImages.clear()
@@ -1143,6 +1142,7 @@
       if (!isSameDeck) {
         state.selectedCommentId = null
         state.editingCommentId = null
+        state.currentSlide = 1
       }
       if (result.renderer === 'officecli-html') {
         stageStyleEl.textContent = result.sharedCss || ''
@@ -1158,6 +1158,7 @@
       renderHeaderMeta()
       renderFilmstrip()
       await goToSlide(state.currentSlide)
+      if (reqSeq !== state.openRequestSeq) return
       const tag = result.renderer === 'officecli-html' ? 'officecli' : result.renderer === 'powerpoint-com' ? 'PowerPoint' : '图集'
       if (silent) {
         showToast(
@@ -1176,15 +1177,18 @@
         )
       }
     } catch (err) {
+      if (reqSeq !== state.openRequestSeq) return
       if (!silent) setViewMode(state.deck ? 'workspace' : 'empty')
       showToast(`渲染失败：${err.message || err}`, 4500)
     } finally {
-      el.btnRerender.classList.remove('is-refreshing')
-      setBusy(false)
+      if (reqSeq === state.openRequestSeq) {
+        el.btnRerender.classList.remove('is-refreshing')
+        setBusy(false)
+      }
     }
   }
 
-  async function refreshWorkspaceDecks(autoOpenLast = false) {
+  async function refreshWorkspaceDecks(autoOpenInitial = false) {
     try {
       const info = await bridge.request('workspace.decks')
       state.decks = info.decks || []
@@ -1199,8 +1203,8 @@
       if (ocOpt) ocOpt.disabled = !state.hasOfficeCli
 
       renderDeckSelector()
-      if (autoOpenLast && !state.deck && info.lastDeckPath) {
-        await openDeck(info.lastDeckPath, false)
+      if (autoOpenInitial && !state.deck && info.initialDeckPath) {
+        await openDeck(info.initialDeckPath, false)
       }
     } catch (err) {
       showToast(`扫描工作区失败：${err.message || err}`, 3200)
@@ -1402,7 +1406,6 @@
   })
 
   async function pickAndOpen(mode) {
-    if (state.busy) return
     try {
       const res = await bridge.request('deck.pick', { mode }, { timeoutMs: 120_000 })
       if (!res.cancelled && res.path) {
@@ -1416,27 +1419,13 @@
 
   el.btnPickFile.addEventListener('click', () => void pickAndOpen('file'))
   el.btnEmptyPick.addEventListener('click', () => void pickAndOpen('file'))
+  if (el.btnLoadingPick) {
+    el.btnLoadingPick.addEventListener('click', () => void pickAndOpen('file'))
+  }
   el.btnPickFolder.addEventListener('click', () => void pickAndOpen('folder'))
   el.btnEmptyRescan.addEventListener('click', () => void refreshWorkspaceDecks(false))
   el.btnRerender.addEventListener('click', () => {
     if (state.deck) void openDeck(state.deck.deckPath, true)
-  })
-
-  el.btnTogglePath.addEventListener('click', () => {
-    el.pathForm.hidden = !el.pathForm.hidden
-    if (!el.pathForm.hidden) {
-      el.pathInput.value = state.deck ? state.deck.deckPath : ''
-      el.pathInput.focus()
-      el.pathInput.select()
-    }
-  })
-
-  el.pathForm.addEventListener('submit', (e) => {
-    e.preventDefault()
-    const val = el.pathInput.value.trim()
-    if (!val) return
-    el.pathForm.hidden = true
-    void openDeck(val, false)
   })
 
   el.btnCopyJsonPath.addEventListener('click', async () => {

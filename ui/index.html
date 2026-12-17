@@ -39,7 +39,6 @@
               <option value="officecli">officecli</option>
               <option value="powerpoint-com">PowerPoint</option>
             </select>
-            <button id="btn-pick-file" class="btn btn-sm" title="选择本地 .pptx / .ppt 文件">打开</button>
             <button id="btn-pick-folder" class="btn btn-sm btn-ghost" title="打开已渲染的幻灯片图片文件夹">图集</button>
             <label class="toggle-pill" title="检测到 PPT 文件保存后自动静默刷新预览">
               <input id="chk-auto-refresh" type="checkbox" checked />
@@ -56,19 +55,13 @@
           <select id="deck-select" class="select" aria-label="选择演示文稿">
             <option value="">正在扫描工作区 PPT...</option>
           </select>
-          <button id="btn-toggle-path" class="btn btn-sm btn-ghost" title="手动输入路径">路径</button>
+          <button id="btn-pick-file" class="btn btn-primary btn-open-ppt" type="button" title="选择本地 .pptx / .ppt 文件">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M1.8 4.2A1.4 1.4 0 0 1 3.2 2.8h3.1l1.4 1.5h5.1a1.4 1.4 0 0 1 1.4 1.4v6.1a1.4 1.4 0 0 1-1.4 1.4H3.2a1.4 1.4 0 0 1-1.4-1.4V4.2Z" />
+            </svg>
+            <span>打开 PPT</span>
+          </button>
         </div>
-
-        <form id="path-form" class="path-form" hidden>
-          <input
-            id="path-input"
-            class="input"
-            type="text"
-            placeholder="粘贴本地 .pptx 文件路径或图片文件夹路径，回车加载"
-            autocomplete="off"
-          />
-          <button type="submit" class="btn btn-sm btn-primary">加载</button>
-        </form>
 
         <div id="json-bar" class="json-bar" hidden>
           <div class="json-info" id="json-path-label" title=""></div>
@@ -129,8 +122,11 @@
 
         <section id="loading-state" class="loading-state" hidden>
           <div class="spinner"></div>
-          <div id="loading-text" class="loading-text">正在通过本机 PowerPoint 渲染幻灯片…</div>
+          <div id="loading-text" class="loading-text">正在渲染幻灯片…</div>
           <div class="loading-sub">首次渲染会同时提取每页文本框坐标，之后秒开缓存</div>
+          <div class="loading-actions">
+            <button id="btn-loading-pick" class="btn btn-sm" type="button">改选其他 PPT</button>
+          </div>
         </section>
 
         <section id="workspace-view" class="workspace-view" hidden>

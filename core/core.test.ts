@@ -41,6 +41,10 @@ test('PptReviewService shared core handles deck open, comments CRUD, and AI prom
     assert.equal(opened.slideCount, 2)
     assert.equal(opened.renderer, 'image-folder')
 
+    const wsInfo = await service.listWorkspaceDecks()
+    assert.equal(wsInfo.initialDeckPath, null)
+    assert.equal(wsInfo.lastDeckPath, path.resolve(tmpDir))
+
     const added = service.addComment({
       deckPath: tmpDir,
       slide: 1,

@@ -167,11 +167,25 @@ body {
   max-width: 100%;
 }
 
-.deck-bar,
-.path-form {
+.deck-bar {
   display: flex;
-  gap: 6px;
+  gap: 8px;
   align-items: center;
+}
+
+.btn-open-ppt {
+  height: 30px;
+  padding: 0 13px;
+  font-size: 12.5px;
+  font-weight: 600;
+  flex: 0 0 auto;
+  gap: 5px;
+}
+
+.loading-actions {
+  margin-top: 14px;
+  display: flex;
+  justify-content: center;
 }
 
 .select,

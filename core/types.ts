@@ -133,6 +133,7 @@ export interface SlideImageResult {
 export interface WorkspaceDecksResult {
   focusedWorkspacePath: string | null
   focusedWorkspaceName: string | null
+  initialDeckPath: string | null
   lastDeckPath: string | null
   preferredEngine: RenderEnginePreference
   hasOfficeCli: boolean

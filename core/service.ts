@@ -313,6 +313,7 @@ export class PptReviewService {
     return {
       focusedWorkspacePath: focusedPath,
       focusedWorkspaceName: focusedName,
+      initialDeckPath: this.initialDeckPath,
       lastDeckPath,
       preferredEngine,
       hasOfficeCli: Boolean(oc.binary),
