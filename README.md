@@ -2,25 +2,55 @@
 
 **简体中文** | [English](./README.en.md)
 
-**严格 0 端口**的本地 PPT 视觉审阅与 AI 改稿协作套件：在侧边栏或独立原生桌面窗口中渲染每页幻灯片，支持**单击打点、拖动框选、整页批注**，自动识别命中的 `officecli` 元素路径并实时写入同目录 `.ppt-comments.json`，通过 **标准 `stdio` MCP Server** 与 **独立 CLI** 覆盖 **Codex、OpenCode、Antigravity、Orca、Claude Code、Cursor** 等任意 AI 平台。
+**严格 0 端口**的本地 PPT 视觉审阅与 AI 改稿协作套件（`v0.3.0`）。同时提供两种互补形态：
+1. **独立视觉审阅应用 / Orca 侧边栏插件**：在独立原生桌面窗口或 Orca 侧边栏中渲染每页幻灯片，支持**滚轮翻页、缩略图滚轮/拖拽滚动、自动刷新、修改前后拉帘对比**，单击打点 / 拖动框选写评论并实时写入同目录 `.ppt-comments.json`。
+2. **正版 Microsoft PowerPoint 轻量后台小工具 + 顶部菜单栏极简按钮 (`office-addin/`)**：面向习惯直接在正版 PowerPoint 中审阅的用户，提供 **~43 KB 原生 Ribbon COM 插件** 与 **~60 KB 托盘守护进程**，零依赖、零宏警告、不锁文件，自动提取 PowerPoint **现代批注 / 经典批注位置与演讲者备注** 并随保存实时刷新同一份 `.ppt-comments.json`。
+
+两种形态共用**完全一致的 `.ppt-comments.json` 协议**与 **标准 `stdio` MCP Server**，无缝接入 **Codex、OpenCode、Antigravity、Orca、Claude Code、Cursor** 等任意 AI 平台。
 
 ---
 
-## 核心特性
+## 独立应用 vs 后台小工具插件的区别
 
-- **严格零端口（Zero-Port）**：
-  - **Orca 侧边栏插件**：通过 Orca 原生本地 IPC（`orca.plugin.request` / `orca.panels.post`）通信。
-  - **独立桌面审阅窗**：基于 Windows Edge WebView2 的 `SetVirtualHostNameToFolderMapping` + `stdin/stdout` NDJSON 管道通信。
-  - **MCP Server**：纯 `stdio` JSON-RPC 2.0（零外部 npm 依赖，同时兼容 NDJSON 与 `Content-Length` 双帧格式）。
-  - 全链路 **不监听任何本地 TCP/UDP 端口**。
-- **双渲染引擎 + 支持内嵌 `officecli`**：
-  - **`officecli` 引擎（默认推荐）**：调用 `officecli view <pptx> html` 秒级渲染整份 PPT（29 页仅 ~1.3s），不启动 PowerPoint、不锁已打开的文件；在隔离 Shadow DOM 中矢量缩放渲染，放大 150%/200% 依然清晰，并直接提取每个元素的 `data-path`（如 `/slide[1]/shape[@id=16]`）。
-  - **`PowerPoint COM` 引擎（一键切换）**：Windows 本机先复制临时副本再静默导出高清图，不干扰桌面已打开的 PowerPoint，兼容旧版 `.ppt` 与复杂图表。
-  - **图片目录模式**：支持直接审阅已导出的 PNG/JPG/WebP 幻灯片文件夹。
-- **自适应交互 UI**：
-  - 窄侧边栏（`< 320px`）自动换行防裁切；拉宽（`>= 680px`）自动切换为「左画面 + 底部缩略图 / 右独立批注栏」双栏审阅台；拖拽窗口边缘时通过 `ResizeObserver` 实时跟手缩放幻灯片与缩略图。
-- **双向实时同步**：
-  - 自动监听 `.pptx` 与 `.ppt-comments.json` 变更：AI 修改并保存 PPT 后界面自动亮灯提示一键重渲染；AI 标记批注为 `resolved` 后画面标记实时变绿同步。
+| 对比维度 | 独立审阅应用 / Orca 侧边栏插件 | 正版 PowerPoint 后台小工具 + 顶部按钮 (`office-addin/`) |
+| :--- | :--- | :--- |
+| **定位与形态** | 独立的本地可视化审阅台（Windows WebView2 桌面窗 / Orca 侧边栏 / CLI） | 附着在正版 Microsoft PowerPoint 旁的轻量系统托盘小工具（`ppt-review-tray.exe`）+ PPT 顶部菜单栏极简分组（`PptReviewRibbonAddin.dll`） |
+| **是否需要打开 PowerPoint** | **不需要**（默认 `officecli` 引擎秒级渲染，也可一键切换 PowerPoint COM） | **配合正版 PowerPoint 使用**（在你正常编辑 / 写原生批注和演讲者备注时自动同步） |
+| **批注/备注来源** | 在画布上**单击打点、拖动框选、整页批注**，自动识别命中元素路径 | 直接提取正版 PPT 里的**现代批注（M365/2021 坐标与锚定元素）**、**经典批注坐标**与**底部演讲者备注（Notes）** |
+| **核心看家功能** | 滚轮翻页、预览条滚轮/拖拽滚动、自动静默刷新、**修改前后拉帘对比（Before/After）** | **不中断原生 PPT 编辑流**、顶部功能区一键「提取批注 / 复制给 AI / 后台助手」、保存 (`Ctrl+S`) 自动刷新、AI 改完后安全热重载并跳回原页 |
+| **体积与资源占用** | 依赖 Node.js 22+ 与系统 WebView2（窗口打开时约 ~120–200 MB） | 纯原生 `.NET Framework 4.8`（Windows 内置零依赖），**托盘 exe ~60 KB + Ribbon DLL ~43 KB**，常驻内存 ~20–30 MB，待机 **0% CPU** |
+| **文件锁与并发改稿** | `officecli` 引擎全程不锁 `.pptx`，AI 可随时直接写回磁盘，窗口自动刷新对比 | 读取时通过非阻塞快照（`SaveCopyAs`）绝不干扰编辑；AI 改稿后可通过托盘「安全热重载」自动回到原页 |
+| **数据互通** | 写入并监听同目录 `<文件名>.ppt-comments.json`（保留手动打点） | 增量合并到**同一份** `<文件名>.ppt-comments.json`（保留手动打点，仅按 `externalId` 同步 PPT 批注与备注） |
+| **适合什么场景？** | **AI 批量改稿闭环主力**：不需反复开关 PPT，适合边看图、框选批注、AI 自动改稿、拉帘验收前后差异 | **原生 Office 深度编辑流**：在正版 PowerPoint 里自己改版/开会评审时顺手加批注和备注，随时一键喂给 AI 处理 |
+
+> 两者可以**混合并用**：在正版 PowerPoint 里写原生批注/备注由后台小工具自动同步，同时在独立应用里查看拉帘对比或补充框选批注，共用同一份 `.ppt-comments.json` 与 `ppt-review-mcp`，互不覆盖。
+
+---
+
+## v0.3.0 核心特性
+
+### 独立审阅应用 / Orca 侧边栏
+- **严格零端口（Zero-Port）**：Orca IPC / WebView2 `SetVirtualHostNameToFolderMapping` + `stdin/stdout` NDJSON / `stdio` MCP，全链路不监听任何 TCP/UDP 端口。
+- **流畅翻页与预览滚动（v0.3.0 新增）**：
+  - **主画布智能滚轮**：适配状态下鼠标滚轮直接上/下翻页（带防抖与触控板阈值）；`Ctrl + 滚轮` 缩放；放大状态下 `Alt + 滚轮` 仍可翻页。
+  - **预览缩略图条交互**：悬停垂直滚轮自动映射为横向滚动，支持鼠标按住拖拽滑动（区分单击切页与拖动）。
+  - **快捷导航**：支持 `← / → / ↑ / ↓ / PageUp / PageDown / Home / End` 及点击页码 `5 / 35` 直接输入页码跳转；自动预加载相邻页（`±2`）。
+- **自动刷新与修改前后对比（v0.3.0 新增）**：
+  - **自动刷新开关**（默认开启）：监听 `.pptx` 保存后防抖静默刷新，不闪全屏 loading，写批注期间自动延后不打断。
+  - **改前 / 改后拉帘对比（Before / After）**：重渲染前自动保留上一版快照，支持点击「对比上一版」左右拖拽拉帘，或随时**按住空格键 (`Space`)** 瞬切查看改前画面。
+- **双渲染引擎 + 漏字根因修复（v0.3.0 修复）**：
+  - 修复 PowerPoint COM 引擎模板转义导致的 `S/s` 漏字缺陷（如 `USB` → `U B`、`Poseidon` → `Po eidon`），并升级缓存版本自动重建干净元数据。
+  - 默认 `officecli` 引擎秒级渲染 + Shadow DOM 矢量缩放；一键切换 PowerPoint COM 或图片目录模式。
+
+### 正版 Microsoft PowerPoint 轻量后台小工具 + 顶部菜单栏插件（v0.3.0 新增）
+- **极简原生顶部菜单栏按钮**：无需管理员权限（仅写 `HKCU`）、无需 VSTO、无 VBA 宏弹窗，在正版 PowerPoint 的 **「开始 (TabHome)」** 和 **「审阅 (TabReview)」** 顶部功能区自动新增极简分组 **「AI 审阅」**：
+  - **提取批注**：即使刚写完尚未保存，也通过无损分离快照提取全部现代批注（坐标 + 锚定形状 + 回复线程 + 已解决状态）、经典批注与演讲者备注，~40–100ms 刷新同目录 `.ppt-comments.json`。
+  - **复制给 AI**：提取最新内容并一键把完整改稿指令复制到剪贴板，直接粘贴给任意 AI。
+  - **后台助手**：一键拉起 60 KB 系统托盘守护进程。
+- **轻量化后台托盘守护 (`ppt-review-tray.exe`)**：
+  - 自动感知正版 PowerPoint 当前打开的 `.pptx`，内核级 `FileSystemWatcher` 监听 `Ctrl+S` 保存自动刷新 `.ppt-comments.json`。
+  - 支持右键切换「是否同时提取演讲者备注」、双击托盘图标一键复制给 AI、AI 改稿后一键「安全热重载当前 PPT（自动跳回原页）」。
+  - 同时支持零 UI 命令行模式：`ppt-review-tray.exe --extract <file.pptx>` / `--copy-ai <file.pptx>`。
 
 ---
 
@@ -28,28 +58,36 @@
 
 ```text
 ppt-review/
-├── core/                  # 共享核心（Orca / 独立桌面 / MCP 100% 复用）
-│   ├── types.ts           # 统一数据结构与协议类型
-│   ├── store.ts           # .ppt-comments.json 原子读写、形状命中测试、AI Prompt 生成
-│   ├── renderer.ts        # officecli-html + PowerPoint COM + 图集 + 并发锁 + 原子缓存
-│   ├── service.ts         # 平台无关业务服务与文件监听
-│   └── core.test.ts       # 核心单元测试
-├── ui/                    # 共享自适应前端
+├── core/                      # 共享核心（Orca / 独立桌面 / MCP 100% 复用）
+│   ├── types.ts               # 统一数据结构与协议类型（含 PPT 批注/备注来源字段）
+│   ├── store.ts               # .ppt-comments.json 原子读写、形状命中测试、AI Prompt 生成
+│   ├── renderer.ts            # officecli-html + PowerPoint COM + 图集 + 并发锁 + 原子缓存
+│   ├── service.ts             # 平台无关业务服务与文件监听
+│   └── core.test.ts           # 核心与回归单元测试
+├── ui/                        # 共享自适应前端（Apple 风格 + 滚轮翻页 + 自动刷新 + 前后对比）
 │   ├── index.html
 │   ├── style.css
-│   ├── bridge.js          # 多宿主桥接层（自动识别 Orca IPC / WebView2 / 扩展 Webview）
-│   └── main.js            # 宿主无关的前端交互与 Shadow DOM 矢量渲染
-├── host-win/              # Windows 严格 0 端口桌面窗宿主（Edge WebView2 + stdio NDJSON）
-│   ├── Program.cs         # 精简 C# 宿主源码（编译后 ~11 KB）
-│   └── build.ps1          # 调用系统内置 csc.exe 编译，自动定位本机 WebView2 DLL
+│   ├── bridge.js              # 多宿主桥接层（Orca IPC / WebView2 / 扩展 Webview）
+│   └── main.js                # 宿主无关交互、Shadow DOM 渲染、对比拉帘与预加载
+├── host-win/                  # Windows 严格 0 端口桌面窗宿主（Edge WebView2 + stdio NDJSON）
+│   ├── Program.cs
+│   └── build.ps1
+├── office-addin/              # 正版 Microsoft PowerPoint 轻量后台小工具 + 顶部 Ribbon 插件
+│   ├── PptNotesExtractor.cs   # 共享零依赖 OOXML 批注/现代批注/演讲者备注提取器
+│   ├── PptReviewTray.cs       # 轻量系统托盘后台守护 + CLI 提取工具 (~60 KB)
+│   ├── PptReviewRibbonAddin.cs# 原生 PowerPoint COM Ribbon 插件 (~43 KB，HKCU 免管理员)
+│   ├── build.ps1              # 自动识别本机 Office 位数 (x64/x86) 并编译
+│   ├── install.ps1            # 一键编译并注册到正版 PowerPoint 顶部菜单栏
+│   └── uninstall.ps1          # 一键彻底卸载清理
+├── installer-win/             # Apple 风格单文件 Win x86 WebView2 安装包构建源码
 ├── cli/
-│   └── index.ts           # 独立 `ppt-review` 命令行
+│   └── index.ts               # 独立 `ppt-review` 命令行
 ├── mcp/
-│   ├── server.ts          # 零依赖标准 stdio MCP Server
-│   └── mcp.test.ts        # MCP 端到端协议测试
-├── orca-plugin/           # Orca 侧边栏插件清单与测试
+│   ├── server.ts              # 零依赖标准 stdio MCP Server
+│   └── mcp.test.ts            # MCP 端到端协议测试
+├── orca-plugin/               # Orca 侧边栏插件清单与测试
 └── scripts/
-    ├── setup.ps1          # Windows 一键初始化（编译宿主 + 安装全局命令 + 同步 Orca 插件）
+    ├── setup.ps1              # Windows 一键初始化（支持 -EmbedOfficeCli / -InstallOfficeAddin）
     └── sync-orca-plugin.mjs
 ```
 
@@ -57,28 +95,41 @@ ppt-review/
 
 ## 快速安装（Windows）
 
-### 环境要求
-- **Node.js** `>= 22.6`（原生运行 `.ts`，无需打包编译）
-- **Edge WebView2 Runtime**（Windows 10/11 默认内置）
-- **OfficeCLI**（推荐安装 [officecli](https://github.com/iOfficeAI/OfficeCLI)，或通过 `setup.ps1 -EmbedOfficeCli` 自动内嵌到 `vendor/officecli/`；无 `officecli` 时也可回退使用本机 PowerPoint COM）
+### 1. 安装独立审阅应用 + CLI + MCP + Orca 插件
+要求：**Node.js `>= 22.6`**、Windows 10/11（内置 Edge WebView2）。推荐安装 [officecli](https://github.com/iOfficeAI/OfficeCLI)。
 
-### 一键初始化
 ```powershell
 git clone https://github.com/JinSunny0908/ppt-review.git
 cd ppt-review
 
-# 编译 0 端口 WebView2 桌面宿主 + 安装全局命令到 ~/.local/bin + 同步 Orca 插件
-# 如需把本机 officecli.exe 内嵌进项目 vendor/officecli/，加上 -EmbedOfficeCli
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/setup.ps1 -EmbedOfficeCli
+# 一键初始化：编译 0 端口桌面宿主 + 安装全局命令 + 同步 Orca 插件
+# 加上 -EmbedOfficeCli 可内嵌本机 officecli.exe；加上 -InstallOfficeAddin 可同时装好正版 PPT 顶部插件
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/setup.ps1 -EmbedOfficeCli -InstallOfficeAddin
 ```
 
 验证环境与单元测试：
 ```powershell
 ppt-review doctor
-npm test
+node --test core/core.test.ts mcp/mcp.test.ts
 ```
 
-### 打包 Apple 风格 Win x86 单文件安装包（`.exe`）
+### 2. 单独安装 / 卸载正版 Microsoft PowerPoint 插件与后台小工具
+无需 Node.js、无需管理员权限（自动检测正版 Office 64 位 / 32 位并仅注册在当前用户 `HKCU`）：
+
+```powershell
+# 编译并安装到正版 PowerPoint 顶部菜单栏（开始 / 审阅 ->「AI 审阅」）
+powershell -NoProfile -ExecutionPolicy Bypass -File office-addin/install.ps1
+
+# 安装并立即启动系统托盘后台助手
+powershell -NoProfile -ExecutionPolicy Bypass -File office-addin/install.ps1 -LaunchTray
+
+# 如需彻底卸载（清理注册表与托盘文件）
+powershell -NoProfile -ExecutionPolicy Bypass -File office-addin/uninstall.ps1
+```
+
+安装完成后重启正版 Microsoft PowerPoint，即可在顶部 **「开始」** 与 **「审阅」** 选项卡右侧看到极简 **「AI 审阅」** 按钮组。
+
+### 3. 打包 Apple 风格 Win x86 单文件安装包（`.exe`）
 ```powershell
 npm run build-installer
 # 生成单文件 PE32 (Win x86) 安装包：release/ppt-review-setup-x86.exe
@@ -90,20 +141,11 @@ npm run build-installer
 
 ### 1. 独立 0 端口 CLI（通吃所有终端与 AI 平台）
 ```powershell
-# 唤起 0 端口原生桌面审阅窗口
-ppt-review open ./presentation.pptx
-
-# 查看当前待处理批注
-ppt-review comments ./presentation.pptx
-
-# 批量标记批注为已解决（或加 --reopen 重新打开）
-ppt-review resolve ./presentation.pptx c-001 c-002
-
-# 生成给 AI 的完整改稿指令
-ppt-review prompt ./presentation.pptx
-
-# 仅渲染并更新本地缓存
-ppt-review render ./presentation.pptx --force
+ppt-review open ./presentation.pptx             # 唤起 0 端口桌面审阅窗
+ppt-review comments ./presentation.pptx         # 查看待处理批注
+ppt-review resolve ./presentation.pptx c-001    # 标记已解决（--reopen 重新打开）
+ppt-review prompt ./presentation.pptx           # 生成给 AI 的完整改稿指令
+ppt-review render ./presentation.pptx --force   # 强制重渲染并更新缓存
 ```
 
 ### 2. 接入任意支持 MCP 的 AI 平台
@@ -152,8 +194,8 @@ args = []
 | `ppt_review_officecli_info` | 返回解析到的 `officecli` 路径与来源（`env` / `embedded` / `system`） |
 
 ### 3. Orca 侧边栏插件
-运行 `npm run sync-orca` 将共享核心与 UI 同步到 `~/.orca/plugins/ppt-review`，然后在 Orca 中加载并打开：
 ```powershell
+node scripts/sync-orca-plugin.mjs
 orca plugin dev load "$env:USERPROFILE\.orca\plugins\ppt-review"
 orca plugin open local.ppt-review
 ```
@@ -161,6 +203,8 @@ orca plugin open local.ppt-review
 ---
 
 ## 本地批注 JSON 格式（`<文件名>.ppt-comments.json`）
+
+独立应用与正版 PowerPoint 插件共享同一套 Schema：
 
 ```json
 {
@@ -170,7 +214,7 @@ orca plugin open local.ppt-review
   "commentsPath": "C:\\path\\to\\deck.ppt-comments.json",
   "slideCount": 12,
   "slideSize": { "width": 960, "height": 720, "aspectRatio": "4:3" },
-  "summary": { "total": 1, "open": 1, "resolved": 0 },
+  "summary": { "total": 2, "open": 2, "resolved": 0 },
   "comments": [
     {
       "id": "c-001",
@@ -180,14 +224,17 @@ orca plugin open local.ppt-review
       "y": 14.2,
       "category": "排版",
       "text": "主标题字号调大到 28pt，颜色改深蓝",
+      "source": "powerpoint-comment",
+      "author": "Sunny",
+      "externalId": "ppt-mc-2-{GUID}",
       "target": {
-        "shapeName": "/slide[2]/shape[@id=16]",
+        "shapeName": "HeroTitle",
         "textSnippet": "产品架构总览",
         "box": { "x": 4.6, "y": 4.6, "w": 91.1, "h": 8.2 }
       },
       "status": "open",
-      "createdAt": "2026-12-15T08:00:00.000Z",
-      "updatedAt": "2026-12-15T08:00:00.000Z"
+      "createdAt": "2026-12-17T01:50:00.000Z",
+      "updatedAt": "2026-12-17T01:50:00.000Z"
     }
   ]
 }

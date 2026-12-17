@@ -92,6 +92,11 @@ export function readCommentsDoc(
             category: normalizeCategory(item.category),
             text: item.text,
             ...(item.target && typeof item.target === 'object' ? { target: item.target } : {}),
+            ...(item.source === 'manual' || item.source === 'powerpoint-comment' || item.source === 'powerpoint-note'
+              ? { source: item.source }
+              : {}),
+            ...(typeof item.author === 'string' && item.author.trim() ? { author: item.author.trim() } : {}),
+            ...(typeof item.externalId === 'string' && item.externalId.trim() ? { externalId: item.externalId.trim() } : {}),
             status: item.status === 'resolved' ? 'resolved' : 'open',
             createdAt: typeof item.createdAt === 'string' ? item.createdAt : new Date().toISOString(),
             updatedAt: typeof item.updatedAt === 'string' ? item.updatedAt : new Date().toISOString()
@@ -337,8 +342,14 @@ export function buildAiPrompt(doc: PptCommentsDocument, includeResolved = false)
       const targetInfo = c.target
         ? ` | 命中元素: ${c.target.shapeName}${c.target.textSnippet ? `「${c.target.textSnippet}」` : ''}`
         : ''
+      const sourceTag =
+        c.source === 'powerpoint-comment'
+          ? ' [PPT批注]'
+          : c.source === 'powerpoint-note'
+            ? ' [PPT备注]'
+            : ''
       const statusTag = c.status === 'resolved' ? ' [已解决]' : ''
-      lines.push(`- [${c.id}] 第 ${c.slide} 页 [${c.category}] ${loc}${targetInfo}${statusTag}：${c.text}`)
+      lines.push(`- [${c.id}] 第 ${c.slide} 页 [${c.category}]${sourceTag} ${loc}${targetInfo}${statusTag}：${c.text}`)
     }
   }
 

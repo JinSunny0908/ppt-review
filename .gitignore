@@ -1,8 +1,9 @@
 # Local vendor binaries (third-party officecli & Microsoft WebView2 DLLs)
 vendor/
 
-# Compiled desktop host & installer release artifacts
+# Compiled desktop host, office add-in & installer release artifacts
 host-win/dist/
+office-addin/dist/
 release/
 installer-win/app.ico
 

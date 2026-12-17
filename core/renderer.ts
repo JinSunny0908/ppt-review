@@ -40,7 +40,7 @@ const IGNORED_DIRS = new Set([
 const HTML_CHUNK_CHARS = 150_000
 
 export interface RenderedDeckCache {
-  schemaVersion: 2
+  schemaVersion: 3
   deckPath: string
   mtimeMs: number
   size: number
@@ -233,7 +233,7 @@ export function readValidCache(
     const raw = fs.readFileSync(manifestPath, 'utf8')
     const parsed = JSON.parse(raw) as RenderedDeckCache
     if (
-      parsed.schemaVersion !== 2 ||
+      parsed.schemaVersion !== 3 ||
       parsed.renderer !== engine ||
       parsed.mtimeMs !== fp.mtimeMs ||
       parsed.size !== fp.size ||
@@ -511,7 +511,7 @@ async function renderWithOfficeCliHtml(
     const outH = Math.round((designHPt * 4) / 3)
 
     const cache: RenderedDeckCache = {
-      schemaVersion: 2,
+      schemaVersion: 3,
       deckPath,
       mtimeMs: fp.mtimeMs,
       size: fp.size,
@@ -565,7 +565,7 @@ async function renderImageFolder(
     }))
 
     const cache: RenderedDeckCache = {
-      schemaVersion: 2,
+      schemaVersion: 3,
       deckPath: folderPath,
       mtimeMs: fp.mtimeMs,
       size: fp.size,
@@ -673,7 +673,7 @@ try {
     $title = ''
     try {
       if ($slide.Shapes.HasTitle -eq -1 -and $slide.Shapes.Title.HasTextFrame -eq -1 -and $slide.Shapes.Title.TextFrame.HasText -eq -1) {
-        $title = ($slide.Shapes.Title.TextFrame.TextRange.Text -replace '\s+', ' ').Trim()
+        $title = ($slide.Shapes.Title.TextFrame.TextRange.Text -replace '\\s+', ' ').Trim()
       }
     } catch {}
 
@@ -681,7 +681,7 @@ try {
     try {
       foreach ($ns in $slide.NotesPage.Shapes) {
         if ($ns.PlaceholderFormat.Type -eq 2 -and $ns.HasTextFrame -eq -1 -and $ns.TextFrame.HasText -eq -1) {
-          $notes = ($ns.TextFrame.TextRange.Text -replace '\r', "\`n").Trim()
+          $notes = ($ns.TextFrame.TextRange.Text -replace '\\r', "\`n").Trim()
           break
         }
       }
@@ -692,7 +692,7 @@ try {
       try {
         $txt = ''
         if ($sh.HasTextFrame -eq -1 -and $sh.TextFrame.HasText -eq -1) {
-          $txt = ($sh.TextFrame.TextRange.Text -replace '\s+', ' ').Trim()
+          $txt = ($sh.TextFrame.TextRange.Text -replace '\\s+', ' ').Trim()
           if ($txt.Length -gt 140) { $txt = $txt.Substring(0, 140) }
         }
         $sx = [Math]::Round([Math]::Max(0.0, [Math]::Min(100.0, ($sh.Left / $wPt) * 100.0)), 1)
@@ -794,7 +794,7 @@ try {
     }))
 
     const cache: RenderedDeckCache = {
-      schemaVersion: 2,
+      schemaVersion: 3,
       deckPath,
       mtimeMs: fp.mtimeMs,
       size: fp.size,

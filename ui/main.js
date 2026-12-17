@@ -3,6 +3,16 @@
 
   const bridge = window.pptReviewBridge
 
+  const AUTO_REFRESH_KEY = 'pptReview.autoRefresh'
+  function loadAutoRefreshPref() {
+    try {
+      const v = localStorage.getItem(AUTO_REFRESH_KEY)
+      return v === null ? true : v === '1'
+    } catch {
+      return true
+    }
+  }
+
   const state = {
     decks: [],
     deck: null,
@@ -13,6 +23,13 @@
     zoomIndex: 0,
     zoomLevels: ['fit', 100, 150, 200],
     showResolved: true,
+    autoRefresh: loadAutoRefreshPref(),
+    autoRefreshTimer: null,
+    pendingAutoRefresh: false,
+    compareMode: false,
+    comparePeek: false,
+    compareSplit: 50,
+    prevSnapshot: null,
     scope: 'current',
     selectedCommentId: null,
     editingCommentId: null,
@@ -32,6 +49,7 @@
     deckSelect: $('deck-select'),
     btnPickFile: $('btn-pick-file'),
     btnPickFolder: $('btn-pick-folder'),
+    chkAutoRefresh: $('chk-auto-refresh'),
     btnRerender: $('btn-rerender'),
     staleDot: $('stale-dot'),
     btnTogglePath: $('btn-toggle-path'),
@@ -53,6 +71,8 @@
     btnPrev: $('btn-prev'),
     btnNext: $('btn-next'),
     slideCounter: $('slide-counter'),
+    slideJumpInput: $('slide-jump-input'),
+    btnCompare: $('btn-compare'),
     btnAddSlideNote: $('btn-add-slide-note'),
     btnZoom: $('btn-zoom'),
     chkShowResolved: $('chk-show-resolved'),
@@ -61,6 +81,11 @@
     stageCanvas: $('stage-canvas'),
     slideImg: $('slide-img'),
     slideHtmlHost: $('slide-html-host'),
+    compareOverlay: $('compare-overlay'),
+    comparePrevClip: $('compare-prev-clip'),
+    prevSlideImg: $('prev-slide-img'),
+    prevSlideHtmlHost: $('prev-slide-html-host'),
+    compareDivider: $('compare-divider'),
     shapeHover: $('shape-hover'),
     shapeHoverLabel: $('shape-hover-label'),
     draftBox: $('draft-box'),
@@ -90,6 +115,17 @@
   stageScaleRoot.className = 'oc-scale-root'
   stageShadow.append(stageStyleEl, stageScaleRoot)
 
+  // Dedicated Shadow DOM for Before/After comparison previous slide
+  const prevStageShadow = el.prevSlideHtmlHost.attachShadow({ mode: 'open' })
+  const prevStageStyleEl = document.createElement('style')
+  const prevStageScaleRoot = document.createElement('div')
+  prevStageScaleRoot.className = 'oc-scale-root'
+  prevStageShadow.append(prevStageStyleEl, prevStageScaleRoot)
+
+  if (el.chkAutoRefresh) {
+    el.chkAutoRefresh.checked = state.autoRefresh
+  }
+
   function getDesignPixelWidth() {
     if (!state.deck) return 960
     const pt = state.deck.slideSize?.designWidthPt
@@ -105,13 +141,22 @@
   }
 
   function updateStageHtmlScale() {
-    if (!state.deck || state.deck.contentFormat !== 'html') return
-    const slideEl = stageScaleRoot.querySelector('.slide')
-    if (!slideEl) return
-    const hostW = el.slideHtmlHost.getBoundingClientRect().width
-    if (hostW <= 0) return
-    const scale = hostW / getDesignPixelWidth()
-    slideEl.style.transform = `scale(${scale})`
+    if (state.deck && state.deck.contentFormat === 'html') {
+      const slideEl = stageScaleRoot.querySelector('.slide')
+      const hostW = el.slideHtmlHost.getBoundingClientRect().width
+      if (slideEl && hostW > 0) {
+        const scale = hostW / getDesignPixelWidth()
+        slideEl.style.transform = `scale(${scale})`
+      }
+    }
+    if (state.prevSnapshot && state.prevSnapshot.contentFormat === 'html' && !el.compareOverlay.hidden) {
+      const prevSlideEl = prevStageScaleRoot.querySelector('.slide')
+      const prevW = el.prevSlideHtmlHost.getBoundingClientRect().width || el.stageCanvas.getBoundingClientRect().width
+      if (prevSlideEl && prevW > 0) {
+        const prevDesignPx = state.prevSnapshot.designPixelWidth || getDesignPixelWidth()
+        prevSlideEl.style.transform = `scale(${prevW / prevDesignPx})`
+      }
+    }
   }
 
   function updateThumbScales() {
@@ -604,6 +649,18 @@
       catTag.textContent = c.category
       head.appendChild(catTag)
 
+      if (c.source === 'powerpoint-comment') {
+        const srcTag = document.createElement('span')
+        srcTag.className = 'tag tag-source'
+        srcTag.textContent = c.author ? `PPT批注·${c.author}` : 'PPT批注'
+        head.appendChild(srcTag)
+      } else if (c.source === 'powerpoint-note') {
+        const srcTag = document.createElement('span')
+        srcTag.className = 'tag tag-source-note'
+        srcTag.textContent = 'PPT备注'
+        head.appendChild(srcTag)
+      }
+
       const locTag = document.createElement('span')
       locTag.className = 'tag'
       locTag.textContent =
@@ -768,6 +825,99 @@
     el.composer.hidden = true
     el.draftPin.hidden = true
     el.draftBox.hidden = true
+    if (state.pendingAutoRefresh && state.deck && !state.busy && state.autoRefresh) {
+      state.pendingAutoRefresh = false
+      void openDeck(state.deck.deckPath, true, { silent: true })
+    }
+  }
+
+  function hasPrevForSlide(slideIndex) {
+    const snap = state.prevSnapshot
+    if (!snap || !state.deck) return false
+    if (snap.deckPath.toLowerCase() !== state.deck.deckPath.toLowerCase()) return false
+    if (snap.contentFormat === 'html') return snap.fullHtml.has(slideIndex)
+    return snap.fullImages.has(slideIndex)
+  }
+
+  function applyCompareSplit(pct) {
+    const clamped = Math.max(0, Math.min(100, pct))
+    el.comparePrevClip.style.clipPath = `inset(0 ${100 - clamped}% 0 0)`
+    el.compareDivider.style.left = `${clamped}%`
+    el.compareDivider.setAttribute('aria-valuenow', String(Math.round(clamped)))
+    const afterBadge = el.compareOverlay.querySelector('.compare-badge-after')
+    const beforeBadge = el.compareOverlay.querySelector('.compare-badge-before')
+    if (beforeBadge) beforeBadge.hidden = clamped < 8
+    if (afterBadge) afterBadge.hidden = clamped > 92
+  }
+
+  function renderCompareOverlay() {
+    const avail = hasPrevForSlide(state.currentSlide)
+    el.btnCompare.hidden = !avail
+    el.btnCompare.classList.toggle('active', avail && state.compareMode)
+    const active = avail && (state.compareMode || state.comparePeek)
+    el.compareOverlay.hidden = !active
+    if (!active) return
+
+    const snap = state.prevSnapshot
+    if (snap.contentFormat === 'html') {
+      el.prevSlideImg.hidden = true
+      el.prevSlideHtmlHost.hidden = false
+      const aspect =
+        state.deck && state.deck.slideSize && state.deck.slideSize.width && state.deck.slideSize.height
+          ? `${state.deck.slideSize.width} / ${state.deck.slideSize.height}`
+          : '16 / 9'
+      el.prevSlideHtmlHost.style.aspectRatio = aspect
+      prevStageStyleEl.textContent = snap.sharedCss || ''
+      prevStageScaleRoot.innerHTML = snap.fullHtml.get(state.currentSlide) || ''
+    } else {
+      el.prevSlideHtmlHost.hidden = true
+      el.prevSlideImg.hidden = false
+      el.prevSlideImg.src = snap.fullImages.get(state.currentSlide) || ''
+    }
+
+    el.compareDivider.hidden = state.comparePeek && !state.compareMode
+    applyCompareSplit(state.comparePeek ? 100 : state.compareSplit)
+    updateStageHtmlScale()
+  }
+
+  function capturePrevSnapshot() {
+    if (!state.deck) return
+    if (state.fullHtml.size === 0 && state.fullImages.size === 0) return
+    state.prevSnapshot = {
+      deckPath: state.deck.deckPath,
+      contentFormat: state.deck.contentFormat,
+      sharedCss: state.deck.sharedCss || '',
+      designPixelWidth: getDesignPixelWidth(),
+      fullHtml: new Map(state.fullHtml),
+      fullImages: new Map(state.fullImages),
+      capturedAt: Date.now()
+    }
+  }
+
+  function prefetchAdjacentSlides(centerSlide) {
+    if (!state.deck) return
+    const deckPath = state.deck.deckPath
+    const total = state.deck.slideCount
+    const isHtml = state.deck.contentFormat === 'html'
+    const targets = [centerSlide + 1, centerSlide - 1, centerSlide + 2].filter(
+      (n) => n >= 1 && n <= total && n !== centerSlide
+    )
+    for (const idx of targets) {
+      if (isHtml) {
+        if (!state.fullHtml.has(idx)) {
+          void fetchSlideHtml(deckPath, idx).catch(() => {})
+        }
+      } else if (!state.fullImages.has(idx)) {
+        void bridge
+          .request('slide.image', { deckPath, slideIndex: idx, kind: 'full', engine: state.engine })
+          .then((res) => {
+            if (res.dataUrl && state.deck && state.deck.deckPath === deckPath) {
+              state.fullImages.set(idx, res.dataUrl)
+            }
+          })
+          .catch(() => {})
+      }
+    }
   }
 
   async function loadSlideContent(slideIndex) {
@@ -832,16 +982,33 @@
     }
     renderCommentsList()
     await loadSlideContent(clamped)
+    renderCompareOverlay()
+    prefetchAdjacentSlides(clamped)
     const activeThumb = el.filmstrip.querySelector('.thumb-card.active')
     if (activeThumb) activeThumb.scrollIntoView({ inline: 'nearest', block: 'nearest' })
   }
 
-  async function openDeck(deckPath, force = false) {
+  async function openDeck(deckPath, force = false, options = {}) {
     if (!deckPath || state.busy) return
-    closeComposer()
+    const silent = Boolean(options.silent)
+    const isSameDeck = Boolean(state.deck && state.deck.deckPath.toLowerCase() === deckPath.toLowerCase())
+
+    if (force && isSameDeck) {
+      capturePrevSnapshot()
+    } else if (!isSameDeck) {
+      state.prevSnapshot = null
+      state.compareMode = false
+      state.comparePeek = false
+    }
+
+    if (!silent) closeComposer()
     setBusy(true)
     const engineLabel = state.engine === 'officecli' ? 'officecli' : 'PowerPoint COM'
-    setViewMode('loading', force ? `正在用 ${engineLabel} 重新渲染幻灯片…` : `正在用 ${engineLabel} 加载并渲染幻灯片…`)
+    if (silent) {
+      el.btnRerender.classList.add('is-refreshing')
+    } else {
+      setViewMode('loading', force ? `正在用 ${engineLabel} 重新渲染幻灯片…` : `正在用 ${engineLabel} 加载并渲染幻灯片…`)
+    }
     try {
       const result = await bridge.request(
         'deck.open',
@@ -853,8 +1020,10 @@
       state.fullImages.clear()
       state.fullHtml.clear()
       state.thumbImages.clear()
-      state.selectedCommentId = null
-      state.editingCommentId = null
+      if (!isSameDeck) {
+        state.selectedCommentId = null
+        state.editingCommentId = null
+      }
       if (result.renderer === 'officecli-html') {
         stageStyleEl.textContent = result.sharedCss || ''
         el.engineSelect.value = 'officecli'
@@ -870,15 +1039,27 @@
       renderFilmstrip()
       await goToSlide(state.currentSlide)
       const tag = result.renderer === 'officecli-html' ? 'officecli' : result.renderer === 'powerpoint-com' ? 'PowerPoint' : '图集'
-      showToast(
-        result.fromCache
-          ? `已从缓存秒开 ${result.deckName} (${result.slideCount} 页 · ${tag})`
-          : `渲染完成：${result.deckName} (${result.slideCount} 页 · ${tag})`
-      )
+      if (silent) {
+        showToast(
+          hasPrevForSlide(state.currentSlide)
+            ? 'PPT 已更新并自动刷新（可点「对比上一版」或按住空格看改前）'
+            : `PPT 已更新并自动刷新 (${result.slideCount} 页)`
+          , 3200
+        )
+      } else {
+        showToast(
+          result.fromCache
+            ? `已从缓存秒开 ${result.deckName} (${result.slideCount} 页 · ${tag})`
+            : force && hasPrevForSlide(state.currentSlide)
+              ? `重渲染完成（可点「对比上一版」或按住空格查看改前）`
+              : `渲染完成：${result.deckName} (${result.slideCount} 页 · ${tag})`
+        )
+      }
     } catch (err) {
-      setViewMode(state.deck ? 'workspace' : 'empty')
+      if (!silent) setViewMode(state.deck ? 'workspace' : 'empty')
       showToast(`渲染失败：${err.message || err}`, 4500)
     } finally {
+      el.btnRerender.classList.remove('is-refreshing')
       setBusy(false)
     }
   }
@@ -1167,6 +1348,218 @@
   el.btnPrev.addEventListener('click', () => void goToSlide(state.currentSlide - 1))
   el.btnNext.addEventListener('click', () => void goToSlide(state.currentSlide + 1))
 
+  // Click slide counter to jump directly to a page number
+  function closeJumpInput() {
+    el.slideJumpInput.hidden = true
+    el.slideCounter.hidden = false
+  }
+  el.slideCounter.addEventListener('click', () => {
+    if (!state.deck) return
+    el.slideJumpInput.max = String(state.deck.slideCount)
+    el.slideJumpInput.value = String(state.currentSlide)
+    el.slideCounter.hidden = true
+    el.slideJumpInput.hidden = false
+    el.slideJumpInput.focus()
+    el.slideJumpInput.select()
+  })
+  el.slideJumpInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      const num = parseInt(el.slideJumpInput.value, 10)
+      closeJumpInput()
+      if (!Number.isNaN(num)) void goToSlide(num)
+    } else if (e.key === 'Escape') {
+      e.preventDefault()
+      closeJumpInput()
+    }
+  })
+  el.slideJumpInput.addEventListener('blur', () => {
+    if (!el.slideJumpInput.hidden) {
+      const num = parseInt(el.slideJumpInput.value, 10)
+      closeJumpInput()
+      if (!Number.isNaN(num) && state.deck && num !== state.currentSlide) {
+        void goToSlide(num)
+      }
+    }
+  })
+
+  // Auto-refresh toggle
+  if (el.chkAutoRefresh) {
+    el.chkAutoRefresh.addEventListener('change', () => {
+      state.autoRefresh = el.chkAutoRefresh.checked
+      try {
+        localStorage.setItem(AUTO_REFRESH_KEY, state.autoRefresh ? '1' : '0')
+      } catch {}
+      showToast(state.autoRefresh ? '已开启自动刷新：PPT 保存后将自动静默更新' : '已关闭自动刷新：改稿后请手动点「重渲染」')
+    })
+  }
+
+  // Before/After Compare toggle & divider drag
+  el.btnCompare.addEventListener('click', () => {
+    if (!hasPrevForSlide(state.currentSlide)) return
+    state.compareMode = !state.compareMode
+    renderCompareOverlay()
+  })
+
+  let compareDragId = null
+  el.compareDivider.addEventListener('pointerdown', (e) => {
+    e.stopPropagation()
+    e.preventDefault()
+    compareDragId = e.pointerId
+    el.compareDivider.classList.add('is-dragging')
+    el.compareDivider.setPointerCapture(e.pointerId)
+  })
+  el.compareDivider.addEventListener('pointermove', (e) => {
+    if (compareDragId !== e.pointerId) return
+    e.stopPropagation()
+    const rect = el.stageCanvas.getBoundingClientRect()
+    const pct = ((e.clientX - rect.left) / Math.max(rect.width, 1)) * 100
+    state.compareSplit = Math.max(0, Math.min(100, pct))
+    applyCompareSplit(state.compareSplit)
+  })
+  function endCompareDrag(e) {
+    if (compareDragId !== e.pointerId) return
+    e.stopPropagation()
+    compareDragId = null
+    el.compareDivider.classList.remove('is-dragging')
+    try {
+      el.compareDivider.releasePointerCapture(e.pointerId)
+    } catch {}
+  }
+  el.compareDivider.addEventListener('pointerup', endCompareDrag)
+  el.compareDivider.addEventListener('pointercancel', endCompareDrag)
+  el.compareDivider.addEventListener('keydown', (e) => {
+    if (!state.compareMode) return
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault()
+      state.compareSplit = Math.max(0, state.compareSplit - 5)
+      applyCompareSplit(state.compareSplit)
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault()
+      state.compareSplit = Math.min(100, state.compareSplit + 5)
+      applyCompareSplit(state.compareSplit)
+    }
+  })
+
+  // Stage mouse wheel: fit-mode slide flip (debounced), Ctrl+wheel zoom, Alt+wheel flip when zoomed
+  let wheelAccum = 0
+  let wheelResetTimer = null
+  let lastWheelNavAt = 0
+  el.stageScroll.addEventListener(
+    'wheel',
+    (e) => {
+      if (!state.deck || state.busy || state.drag) return
+
+      // Ctrl/Cmd + wheel -> step zoom level
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault()
+        const now = Date.now()
+        if (now - lastWheelNavAt < 140) return
+        lastWheelNavAt = now
+        const dir = e.deltaY > 0 ? -1 : 1
+        const nextIdx = Math.max(0, Math.min(state.zoomLevels.length - 1, state.zoomIndex + dir))
+        if (nextIdx !== state.zoomIndex) {
+          state.zoomIndex = nextIdx
+          renderSlideNav()
+        }
+        return
+      }
+
+      const zoom = state.zoomLevels[state.zoomIndex]
+      const canFlipByWheel = zoom === 'fit' || e.altKey
+      if (!canFlipByWheel) return
+      if (!el.composer.hidden) return
+
+      const rawDelta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX
+      const scaled = e.deltaMode === 1 ? rawDelta * 32 : e.deltaMode === 2 ? rawDelta * 400 : rawDelta
+      if (Math.abs(scaled) < 1) return
+
+      e.preventDefault()
+      wheelAccum += scaled
+      if (wheelResetTimer) clearTimeout(wheelResetTimer)
+      wheelResetTimer = setTimeout(() => {
+        wheelAccum = 0
+      }, 260)
+
+      const now = Date.now()
+      if (Math.abs(wheelAccum) >= 42 && now - lastWheelNavAt >= 180) {
+        const dir = wheelAccum > 0 ? 1 : -1
+        wheelAccum = 0
+        lastWheelNavAt = now
+        const next = state.currentSlide + dir
+        if (next >= 1 && next <= state.deck.slideCount) {
+          void goToSlide(next)
+        }
+      }
+    },
+    { passive: false }
+  )
+
+  // Filmstrip horizontal wheel scrolling & click-drag scrolling
+  el.filmstrip.addEventListener(
+    'wheel',
+    (e) => {
+      if (el.filmstrip.scrollWidth <= el.filmstrip.clientWidth) return
+      const primary = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX
+      const scaled = e.deltaMode === 1 ? primary * 28 : e.deltaMode === 2 ? primary * 200 : primary
+      if (scaled !== 0) {
+        e.preventDefault()
+        el.filmstrip.scrollLeft += scaled
+      }
+    },
+    { passive: false }
+  )
+
+  let stripDrag = null
+  let suppressStripClickUntil = 0
+  el.filmstrip.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return
+    stripDrag = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startScrollLeft: el.filmstrip.scrollLeft,
+      moved: false
+    }
+  })
+  el.filmstrip.addEventListener('pointermove', (e) => {
+    if (!stripDrag || stripDrag.pointerId !== e.pointerId) return
+    const dx = e.clientX - stripDrag.startX
+    if (!stripDrag.moved && Math.abs(dx) >= 6) {
+      stripDrag.moved = true
+      el.filmstrip.classList.add('is-dragging')
+      try {
+        el.filmstrip.setPointerCapture(e.pointerId)
+      } catch {}
+    }
+    if (stripDrag.moved) {
+      el.filmstrip.scrollLeft = stripDrag.startScrollLeft - dx
+    }
+  })
+  function endStripDrag(e) {
+    if (!stripDrag || stripDrag.pointerId !== e.pointerId) return
+    const wasMoved = stripDrag.moved
+    stripDrag = null
+    el.filmstrip.classList.remove('is-dragging')
+    if (wasMoved) {
+      suppressStripClickUntil = Date.now() + 180
+      try {
+        el.filmstrip.releasePointerCapture(e.pointerId)
+      } catch {}
+    }
+  }
+  el.filmstrip.addEventListener('pointerup', endStripDrag)
+  el.filmstrip.addEventListener('pointercancel', endStripDrag)
+  el.filmstrip.addEventListener(
+    'click',
+    (e) => {
+      if (Date.now() < suppressStripClickUntil) {
+        e.preventDefault()
+        e.stopPropagation()
+      }
+    },
+    true
+  )
+
   el.btnAddSlideNote.addEventListener('click', () => {
     openComposer({ kind: 'slide' })
   })
@@ -1234,16 +1627,37 @@
     const tag = (e.target && e.target.tagName) || ''
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
     if (!state.deck) return
-    if (e.key === 'ArrowLeft') {
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === 'PageUp') {
       e.preventDefault()
       void goToSlide(state.currentSlide - 1)
-    } else if (e.key === 'ArrowRight') {
+    } else if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === 'PageDown') {
       e.preventDefault()
       void goToSlide(state.currentSlide + 1)
+    } else if (e.key === 'Home') {
+      e.preventDefault()
+      void goToSlide(1)
+    } else if (e.key === 'End') {
+      e.preventDefault()
+      void goToSlide(state.deck.slideCount)
+    } else if (e.code === 'Space' && !e.repeat && hasPrevForSlide(state.currentSlide)) {
+      e.preventDefault()
+      state.comparePeek = true
+      renderCompareOverlay()
     } else if (e.key === 'Escape') {
+      if (state.compareMode) {
+        state.compareMode = false
+        renderCompareOverlay()
+      }
       closeComposer()
     } else if (e.key === 'r' || e.key === 'R') {
       void openDeck(state.deck.deckPath, true)
+    }
+  })
+
+  document.addEventListener('keyup', (e) => {
+    if (e.code === 'Space' && state.comparePeek) {
+      state.comparePeek = false
+      renderCompareOverlay()
     }
   })
 
@@ -1251,7 +1665,23 @@
     if (state.deck && payload.deckPath.toLowerCase() === state.deck.deckPath.toLowerCase()) {
       state.stale = true
       renderHeaderMeta()
-      showToast('检测到 PPT 文件已修改，点右上角「重渲染」即可查看最新画面', 3800)
+      if (state.autoRefresh) {
+        if (state.autoRefreshTimer) clearTimeout(state.autoRefreshTimer)
+        state.autoRefreshTimer = setTimeout(() => {
+          state.autoRefreshTimer = null
+          if (!state.deck || state.deck.deckPath.toLowerCase() !== payload.deckPath.toLowerCase()) return
+          if (!el.composer.hidden) {
+            state.pendingAutoRefresh = true
+            showToast('检测到 PPT 已更新，保存或关闭当前批注后将自动刷新', 3000)
+            return
+          }
+          if (!state.busy) {
+            void openDeck(state.deck.deckPath, true, { silent: true })
+          }
+        }, 900)
+      } else {
+        showToast('检测到 PPT 文件已修改，点右上角「重渲染」即可查看最新画面', 3800)
+      }
     }
   })
 

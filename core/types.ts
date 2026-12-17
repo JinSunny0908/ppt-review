@@ -1,6 +1,7 @@
 export type CommentKind = 'pin' | 'box' | 'slide'
 export type CommentStatus = 'open' | 'resolved'
 export type CommentCategory = '文案' | '排版' | '视觉' | '数据' | '删减' | '其他'
+export type CommentSource = 'manual' | 'powerpoint-comment' | 'powerpoint-note'
 export type RenderEnginePreference = 'auto' | 'officecli' | 'powerpoint-com'
 export type RendererKind = 'officecli-html' | 'powerpoint-com' | 'image-folder'
 
@@ -52,6 +53,9 @@ export interface PptComment {
   category: CommentCategory
   text: string
   target?: CommentTarget
+  source?: CommentSource
+  author?: string
+  externalId?: string
   status: CommentStatus
   createdAt: string
   updatedAt: string

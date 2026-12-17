@@ -537,6 +537,168 @@ body {
   color: var(--fg);
 }
 
+.slide-counter-btn {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  padding: 2px 7px;
+  cursor: pointer;
+  font-family: inherit;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.slide-counter-btn:hover {
+  background: var(--surface-recessed);
+  border-color: var(--border);
+}
+
+.slide-jump-input {
+  width: 54px;
+  height: 24px;
+  padding: 0 6px;
+  text-align: center;
+  font: 600 12px/1 inherit;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg);
+  background: var(--surface-strong);
+  border: 1px solid var(--accent);
+  border-radius: 7px;
+  outline: none;
+  box-shadow: 0 0 0 2.5px rgba(0, 113, 227, 0.16);
+}
+
+.toggle-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 27px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.toggle-pill:hover {
+  color: var(--fg);
+  background: var(--surface-strong);
+}
+
+.toggle-pill input {
+  accent-color: var(--accent);
+  margin: 0;
+}
+
+.btn-compare.active {
+  background: var(--accent);
+  color: #ffffff;
+  border-color: transparent;
+  box-shadow: 0 2px 8px rgba(0, 113, 227, 0.28);
+}
+
+.btn.is-refreshing {
+  color: var(--accent);
+}
+
+.compare-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  user-select: none;
+}
+
+.compare-prev-clip {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  clip-path: inset(0 50% 0 0);
+  pointer-events: none;
+}
+
+.compare-divider {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  margin-left: -1px;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35), 0 0 12px rgba(0, 0, 0, 0.45);
+  cursor: ew-resize;
+  pointer-events: auto;
+  z-index: 8;
+}
+
+.compare-divider::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -12px;
+  right: -12px;
+}
+
+.compare-handle {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: rgba(29, 29, 31, 0.88);
+  backdrop-filter: blur(12px);
+  color: #ffffff;
+  border: 2px solid #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 26px;
+  text-align: center;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.42);
+  transition: transform 140ms var(--ease-apple), background 140ms ease;
+}
+
+.compare-divider:hover .compare-handle,
+.compare-divider.is-dragging .compare-handle {
+  transform: translate(-50%, -50%) scale(1.12);
+  background: var(--accent);
+}
+
+.compare-badge {
+  position: absolute;
+  top: 10px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0.02em;
+  backdrop-filter: blur(12px);
+  pointer-events: none;
+  z-index: 7;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.26);
+}
+
+.compare-badge-before {
+  left: 10px;
+  background: rgba(29, 29, 31, 0.82);
+  color: #f5f5f7;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.compare-badge-after {
+  right: 10px;
+  background: rgba(0, 113, 227, 0.88);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+}
+
 .toggle-resolved {
   display: inline-flex;
   align-items: center;
@@ -895,6 +1057,17 @@ body {
   gap: 8px;
   overflow-x: auto;
   padding: 4px 2px 6px;
+  cursor: grab;
+  scroll-behavior: auto;
+  user-select: none;
+}
+
+.filmstrip.is-dragging {
+  cursor: grabbing;
+}
+
+.filmstrip.is-dragging .thumb-card {
+  pointer-events: none;
 }
 
 .thumb-card {
@@ -1108,6 +1281,18 @@ body {
 .tag-cat {
   color: var(--fg);
   font-weight: 500;
+}
+
+.tag-source {
+  background: rgba(0, 113, 227, 0.14);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.tag-source-note {
+  background: rgba(52, 199, 89, 0.14);
+  color: var(--pin-resolved);
+  font-weight: 600;
 }
 
 .comment-id {

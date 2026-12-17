@@ -1,7 +1,8 @@
 ﻿param(
   [switch]$EmbedOfficeCli,
   [switch]$SkipHostBuild,
-  [switch]$SkipOrcaSync
+  [switch]$SkipOrcaSync,
+  [switch]$InstallOfficeAddin
 )
 
 $ErrorActionPreference = 'Stop'
@@ -46,6 +47,12 @@ Write-Host "[OK] 已安装命令到 $binDir (ppt-review / ppt-review-mcp)" -Fore
 if (-not $SkipOrcaSync) {
   & node (Join-Path $root "scripts\sync-orca-plugin.mjs")
   Write-Host "[OK] 已同步 Orca 侧边栏插件到 $env:USERPROFILE\.orca\plugins\ppt-review" -ForegroundColor Green
+}
+
+# 5. Optional: Build & install Microsoft PowerPoint Ribbon Add-in + Lightweight Tray Daemon
+if ($InstallOfficeAddin) {
+  & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root "office-addin\install.ps1")
+  if ($LASTEXITCODE -ne 0) { throw "Office PowerPoint 插件安装失败" }
 }
 
 Write-Host ""
