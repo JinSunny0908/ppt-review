@@ -12,7 +12,7 @@ import {
   readCommentsDoc,
   setCommentsStatusInDoc
 } from '../core/store.ts'
-import type { CommentCategory, CommentKind, CommentStatus, RenderEnginePreference } from '../core/types.ts'
+import type { CommentCategory, CommentKind, CommentStatus, PromptScope, RenderEnginePreference } from '../core/types.ts'
 
 const MCP_DIR = path.dirname(fileURLToPath(import.meta.url))
 const ROOT_DIR = path.resolve(MCP_DIR, '..')
@@ -20,7 +20,7 @@ const CLI_ENTRY = path.join(ROOT_DIR, 'cli', 'index.ts')
 
 const SERVER_INFO = {
   name: 'ppt-review-mcp',
-  version: '0.2.0'
+  version: '0.3.1'
 }
 
 const PROTOCOL_VERSION = '2024-11-05'
@@ -50,15 +50,20 @@ const TOOLS = [
   {
     name: 'ppt_review_list_comments',
     description:
-      'Read visual review comments saved for a PPTX from its sibling .ppt-comments.json file, including slide numbers, pinpoint/box coordinates, exact officecli data-path shape targets, and comment instructions.',
+      'Read review comments and/or speaker notes saved for a PPTX from its sibling .ppt-comments.json file. By default returns only review comments (scope="comments") so speaker notes are kept cleanly separated unless explicitly requested.',
     inputSchema: {
       type: 'object',
       properties: {
         deckPath: { type: 'string', description: 'Path to the .pptx file (or its .ppt-comments.json).' },
+        scope: {
+          type: 'string',
+          enum: ['comments', 'notes', 'all'],
+          description: 'Item kind to list: comments (default, review comments only), notes (speaker notes only), or all.'
+        },
         status: {
           type: 'string',
           enum: ['open', 'resolved', 'all'],
-          description: 'Filter by comment status (default: open).'
+          description: 'Filter by status (default: open).'
         },
         slide: {
           type: 'integer',
@@ -133,12 +138,22 @@ const TOOLS = [
   {
     name: 'ppt_review_prompt',
     description:
-      'Generate a concise, structured Chinese revision prompt summarizing all pending comments for a PPTX deck.',
+      'Generate a concise, structured Chinese revision prompt for a PPTX deck. Defaults to scope="comments" (review comments only, leaving speaker notes untouched) unless scope="notes" or scope="all" is specified.',
     inputSchema: {
       type: 'object',
       properties: {
         deckPath: { type: 'string', description: 'Path to the .pptx file.' },
-        includeResolved: { type: 'boolean', description: 'Include resolved comments too (default: false).' }
+        scope: {
+          type: 'string',
+          enum: ['comments', 'notes', 'all'],
+          description: 'What to include: comments (default), notes (speaker notes only), or all.'
+        },
+        slide: {
+          type: 'integer',
+          minimum: 1,
+          description: 'Optional 1-based slide number filter.'
+        },
+        includeResolved: { type: 'boolean', description: 'Include resolved items too (default: false).' }
       },
       required: ['deckPath']
     }
@@ -214,13 +229,25 @@ async function handleToolCall(name: string, args: Record<string, any> = {}): Pro
       case 'ppt_review_list_comments': {
         const deckPath = normalizeDeckArg(String(args.deckPath || ''))
         const status = typeof args.status === 'string' ? args.status : 'open'
+        const scope: PromptScope = args.scope === 'notes' || args.scope === 'all' ? args.scope : 'comments'
         const slideFilter = typeof args.slide === 'number' ? Math.floor(args.slide) : null
         const doc = readCommentsDoc(deckPath)
-        const comments = doc.comments.filter((c) => {
-          if (status !== 'all' && c.status !== status) return false
-          if (slideFilter && c.slide !== slideFilter) return false
-          return true
-        })
+        const comments =
+          scope === 'notes'
+            ? []
+            : doc.comments.filter((c) => {
+                if (status !== 'all' && c.status !== status) return false
+                if (slideFilter && c.slide !== slideFilter) return false
+                return true
+              })
+        const notes =
+          scope === 'comments'
+            ? []
+            : (doc.notes || []).filter((n) => {
+                if (status !== 'all' && n.status !== status) return false
+                if (slideFilter && n.slide !== slideFilter) return false
+                return true
+              })
         return {
           content: [
             {
@@ -230,9 +257,12 @@ async function handleToolCall(name: string, args: Record<string, any> = {}): Pro
                   deckPath: doc.deckPath,
                   commentsPath: doc.commentsPath,
                   slideCount: doc.slideCount,
+                  scope,
                   summary: doc.summary,
-                  filteredCount: comments.length,
-                  comments
+                  notesSummary: doc.notesSummary,
+                  filteredCount: comments.length + notes.length,
+                  comments,
+                  ...(scope !== 'comments' ? { notes } : {})
                 },
                 null,
                 2
@@ -364,8 +394,14 @@ async function handleToolCall(name: string, args: Record<string, any> = {}): Pro
 
       case 'ppt_review_prompt': {
         const deckPath = normalizeDeckArg(String(args.deckPath || ''))
+        const scope: PromptScope = args.scope === 'notes' || args.scope === 'all' ? args.scope : 'comments'
+        const slideFilter = typeof args.slide === 'number' ? Math.floor(args.slide) : null
         const doc = readCommentsDoc(deckPath)
-        const { prompt, openCount } = buildAiPrompt(doc, Boolean(args.includeResolved))
+        const res = buildAiPrompt(doc, {
+          includeResolved: Boolean(args.includeResolved),
+          scope,
+          slide: slideFilter
+        })
         return {
           content: [
             {
@@ -374,8 +410,12 @@ async function handleToolCall(name: string, args: Record<string, any> = {}): Pro
                 {
                   deckPath: doc.deckPath,
                   commentsPath: doc.commentsPath,
-                  openCount,
-                  prompt
+                  scope,
+                  openCount: res.openCount,
+                  commentOpenCount: res.commentOpenCount,
+                  noteOpenCount: res.noteOpenCount,
+                  selectedCount: res.selectedCount,
+                  prompt: res.prompt
                 },
                 null,
                 2

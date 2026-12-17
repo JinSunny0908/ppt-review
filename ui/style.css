@@ -202,6 +202,14 @@ body {
   border-radius: 999px;
 }
 
+.select-scope {
+  width: auto;
+  height: 24px;
+  padding: 0 8px;
+  font-size: 11px;
+  border-radius: 999px;
+}
+
 .select:focus,
 .input:focus,
 .textarea:focus {
@@ -1005,6 +1013,36 @@ body {
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
+}
+
+.quick-phrases {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.quick-label {
+  font-size: 10.5px;
+  color: var(--fg-tertiary);
+}
+
+.quick-chip {
+  border: 1px dashed var(--border);
+  background: transparent;
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 1.5px 8px;
+  font: inherit;
+  font-size: 10.5px;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.quick-chip:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: rgba(0, 113, 227, 0.08);
 }
 
 .chip {

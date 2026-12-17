@@ -82,7 +82,7 @@ test('PowerPoint COM renderer script preserves \\s+ regex escaping (no letter S 
   )
 })
 
-test('store preserves PowerPoint companion metadata (source, author, externalId) and prompt tags', () => {
+test('store separates comments from speaker notes, migrates legacy notes, and defaults AI prompt to comments only', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ppt-review-meta-'))
   try {
     const deckPath = path.join(tmpDir, 'demo.pptx')
@@ -120,7 +120,7 @@ test('store preserves PowerPoint companion metadata (source, author, externalId)
               slide: 2,
               kind: 'slide',
               category: '其他',
-              text: '这页精简为 3 条要点',
+              text: '数据来源：Nilson Report 第 1296 期（仅演讲参考）',
               source: 'powerpoint-note',
               externalId: 'ppt-note-2',
               status: 'open',
@@ -142,11 +142,35 @@ test('store preserves PowerPoint companion metadata (source, author, externalId)
       },
       emit() {}
     })
-    const { prompt, openCount } = svc.getAiPrompt({ deckPath })
-    assert.equal(openCount, 2)
-    assert.ok(prompt.includes('[PPT批注]'))
-    assert.ok(prompt.includes('[PPT备注]'))
-    assert.ok(prompt.includes('USB 和 Poseidon'))
+
+    // Default scope='comments': ONLY sends comments, excludes speaker notes!
+    const commentsOnly = svc.getAiPrompt({ deckPath })
+    assert.equal(commentsOnly.commentOpenCount, 1)
+    assert.equal(commentsOnly.noteOpenCount, 1)
+    assert.equal(commentsOnly.selectedCount, 1)
+    assert.ok(commentsOnly.prompt.includes('[PPT批注]'))
+    assert.ok(commentsOnly.prompt.includes('USB 和 Poseidon'))
+    assert.ok(!commentsOnly.prompt.includes('Nilson Report'))
+    assert.ok(commentsOnly.prompt.includes('请勿改动各页原有的演讲者备注'))
+
+    // Explicit scope='notes': ONLY sends speaker notes!
+    const notesOnly = svc.getAiPrompt({ deckPath, scope: 'notes' })
+    assert.equal(notesOnly.selectedCount, 1)
+    assert.ok(notesOnly.prompt.includes('Nilson Report'))
+    assert.ok(!notesOnly.prompt.includes('USB 和 Poseidon'))
+
+    // Explicit scope='all': includes BOTH separated cleanly!
+    const both = svc.getAiPrompt({ deckPath, scope: 'all' })
+    assert.equal(both.selectedCount, 2)
+    assert.ok(both.prompt.includes('### 审阅批注'))
+    assert.ok(both.prompt.includes('### 演讲者备注'))
+
+    // Resolving migrated note n-001 works via setCommentsStatus!
+    const res = svc.setCommentsStatus({ deckPath, ids: ['n-001'], status: 'resolved' })
+    assert.deepEqual(res.updatedIds, ['n-001'])
+    assert.equal(res.commentsDoc.notesSummary.resolved, 1)
+    assert.equal(res.commentsDoc.summary.open, 1)
+
     svc.dispose()
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true })

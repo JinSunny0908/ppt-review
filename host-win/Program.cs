@@ -146,6 +146,22 @@ namespace PptReviewHost
             {
                 int pref = DWMWCP_ROUND;
                 DwmSetWindowAttribute(Handle, DWMWA_WINDOW_CORNER_PREFERENCE, ref pref, sizeof(int));
+
+                // Sync native Windows titlebar dark/light chrome with system AppsUseLightTheme
+                bool useDark = false;
+                try
+                {
+                    object val = Microsoft.Win32.Registry.GetValue(
+                        @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+                        "AppsUseLightTheme",
+                        1
+                    );
+                    if (val is int && (int)val == 0) useDark = true;
+                }
+                catch { }
+                int darkFlag = useDark ? 1 : 0;
+                DwmSetWindowAttribute(Handle, DWMWA_USE_IMMERSIVE_DARK_MODE, ref darkFlag, sizeof(int));
+                if (useDark) BackColor = Color.FromArgb(17, 18, 22);
             }
             catch { }
         }

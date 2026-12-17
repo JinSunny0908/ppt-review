@@ -2,6 +2,7 @@ export type CommentKind = 'pin' | 'box' | 'slide'
 export type CommentStatus = 'open' | 'resolved'
 export type CommentCategory = '文案' | '排版' | '视觉' | '数据' | '删减' | '其他'
 export type CommentSource = 'manual' | 'powerpoint-comment' | 'powerpoint-note'
+export type PromptScope = 'comments' | 'notes' | 'all'
 export type RenderEnginePreference = 'auto' | 'officecli' | 'powerpoint-com'
 export type RendererKind = 'officecli-html' | 'powerpoint-com' | 'image-folder'
 
@@ -61,6 +62,23 @@ export interface PptComment {
   updatedAt: string
 }
 
+export interface PptSpeakerNote {
+  id: string
+  slide: number
+  text: string
+  source: 'powerpoint-note' | 'manual'
+  externalId?: string
+  status: CommentStatus
+  createdAt: string
+  updatedAt: string
+}
+
+export interface PptCommentsSummary {
+  total: number
+  open: number
+  resolved: number
+}
+
 export interface PptCommentsDocument {
   schemaVersion: 1
   deckPath: string
@@ -69,12 +87,10 @@ export interface PptCommentsDocument {
   slideCount: number
   slideSize: DeckSize
   updatedAt: string
-  summary: {
-    total: number
-    open: number
-    resolved: number
-  }
+  summary: PptCommentsSummary
+  notesSummary: PptCommentsSummary
   comments: PptComment[]
+  notes: PptSpeakerNote[]
 }
 
 export interface DeckDiscoveryItem {

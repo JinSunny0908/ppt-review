@@ -26,10 +26,13 @@ namespace PptReview.OfficeCompanion
                 string cmd = (args[0] ?? "").Trim().ToLowerInvariant();
                 string deckPath = args[1];
                 bool includeNotes = true;
+                string scope = "comments";
                 for (int i = 2; i < args.Length; i++)
                 {
                     if (string.Equals(args[i], "--no-notes", StringComparison.OrdinalIgnoreCase))
                         includeNotes = false;
+                    else if (string.Equals(args[i], "--scope", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+                        scope = (args[++i] ?? "comments").Trim().ToLowerInvariant();
                 }
 
                 if (cmd == "--extract" || cmd == "--sync")
@@ -39,14 +42,14 @@ namespace PptReview.OfficeCompanion
                         var res = PptNotesExtractor.SyncToCommentsJson(deckPath, includeNotes);
                         try { Console.OutputEncoding = Encoding.UTF8; } catch { }
                         Console.WriteLine(string.Format(
-                            "{{\"ok\":true,\"deckPath\":\"{0}\",\"commentsPath\":\"{1}\",\"slides\":{2},\"comments\":{3},\"notes\":{4},\"open\":{5},\"total\":{6},\"elapsedMs\":{7}}}",
+                            "{{\"ok\":true,\"deckPath\":\"{0}\",\"commentsPath\":\"{1}\",\"slides\":{2},\"comments\":{3},\"openComments\":{4},\"notes\":{5},\"openNotes\":{6},\"elapsedMs\":{7}}}",
                             EscapeJson(res.DeckPath),
                             EscapeJson(res.CommentsPath),
                             res.SlideCount,
-                            res.CommentCount,
-                            res.NoteCount,
-                            res.OpenComments,
                             res.TotalComments,
+                            res.OpenComments,
+                            res.TotalNotes,
+                            res.OpenNotes,
                             res.ElapsedMs));
                         return 0;
                     }
@@ -62,9 +65,11 @@ namespace PptReview.OfficeCompanion
                     try
                     {
                         var res = PptNotesExtractor.SyncToCommentsJson(deckPath, includeNotes);
-                        Clipboard.SetText(res.AiPrompt);
+                        string prompt = scope == "notes" ? res.PromptNotesOnly : scope == "all" ? res.PromptAll : res.PromptCommentsOnly;
+                        int cnt = scope == "notes" ? res.OpenNotes : scope == "all" ? (res.OpenComments + res.OpenNotes) : res.OpenComments;
+                        Clipboard.SetText(prompt);
                         try { Console.OutputEncoding = Encoding.UTF8; } catch { }
-                        Console.WriteLine("COPIED:" + res.OpenComments);
+                        Console.WriteLine("COPIED:" + scope + ":" + cnt);
                         return 0;
                     }
                     catch (Exception ex)
@@ -104,7 +109,9 @@ namespace PptReview.OfficeCompanion
         private readonly NotifyIcon _trayIcon;
         private readonly ToolStripMenuItem _miStatus;
         private readonly ToolStripMenuItem _miSyncNow;
-        private readonly ToolStripMenuItem _miCopyAi;
+        private readonly ToolStripMenuItem _miCopyComments;
+        private readonly ToolStripMenuItem _miCopyNotes;
+        private readonly ToolStripMenuItem _miCopyAll;
         private readonly ToolStripMenuItem _miOpenJson;
         private readonly ToolStripMenuItem _miReveal;
         private readonly ToolStripMenuItem _miOpenStandalone;
@@ -133,8 +140,10 @@ namespace PptReview.OfficeCompanion
 
             var menu = new ContextMenuStrip();
             _miStatus = new ToolStripMenuItem("未检测到已打开的 PowerPoint 演示文稿") { Enabled = false };
-            _miSyncNow = new ToolStripMenuItem("立即提取批注与备注", null, (s, e) => TriggerSyncAsync(true, false)) { Enabled = false };
-            _miCopyAi = new ToolStripMenuItem("一键复制给 AI", null, (s, e) => TriggerSyncAsync(true, true)) { Enabled = false };
+            _miSyncNow = new ToolStripMenuItem("立即提取批注与备注（分类刷新）", null, (s, e) => TriggerSyncAsync(true, null)) { Enabled = false };
+            _miCopyComments = new ToolStripMenuItem("仅复制「批注」给 AI（默认 · 不改备注）", null, (s, e) => TriggerSyncAsync(true, "comments")) { Enabled = false };
+            _miCopyNotes = new ToolStripMenuItem("仅复制「备注」给 AI", null, (s, e) => TriggerSyncAsync(true, "notes")) { Enabled = false };
+            _miCopyAll = new ToolStripMenuItem("复制「批注 + 备注」给 AI", null, (s, e) => TriggerSyncAsync(true, "all")) { Enabled = false };
             _miOpenJson = new ToolStripMenuItem("打开批注 JSON", null, (s, e) => OpenJsonFile()) { Enabled = false };
             _miReveal = new ToolStripMenuItem("在文件夹中定位", null, (s, e) => RevealDeck()) { Enabled = false };
             _miOpenStandalone = new ToolStripMenuItem("在独立审阅窗中打开 (ppt-review)", null, (s, e) => LaunchStandaloneReview()) { Enabled = false };
@@ -143,11 +152,11 @@ namespace PptReview.OfficeCompanion
             _miAutoWatch = new ToolStripMenuItem("保存时自动刷新 (Ctrl+S)") { Checked = _autoWatch, CheckOnClick = true };
             _miAutoWatch.CheckedChanged += (s, e) => { _autoWatch = _miAutoWatch.Checked; };
 
-            _miIncludeNotes = new ToolStripMenuItem("同时提取演讲者备注 (Notes)") { Checked = _includeNotes, CheckOnClick = true };
+            _miIncludeNotes = new ToolStripMenuItem("同步提取演讲者备注到独立字段 (notes)") { Checked = _includeNotes, CheckOnClick = true };
             _miIncludeNotes.CheckedChanged += (s, e) =>
             {
                 _includeNotes = _miIncludeNotes.Checked;
-                if (!string.IsNullOrEmpty(_trackedDeckPath)) TriggerSyncAsync(false, false);
+                if (!string.IsNullOrEmpty(_trackedDeckPath)) TriggerSyncAsync(false, null);
             };
 
             _miShowBalloon = new ToolStripMenuItem("刷新完成时气泡提醒") { Checked = _showBalloon, CheckOnClick = true };
@@ -160,7 +169,10 @@ namespace PptReview.OfficeCompanion
                 _miStatus,
                 new ToolStripSeparator(),
                 _miSyncNow,
-                _miCopyAi,
+                _miCopyComments,
+                _miCopyNotes,
+                _miCopyAll,
+                new ToolStripSeparator(),
                 _miOpenJson,
                 _miReveal,
                 _miOpenStandalone,
@@ -187,7 +199,7 @@ namespace PptReview.OfficeCompanion
                 ContextMenuStrip = menu,
                 Visible = true
             };
-            _trayIcon.DoubleClick += (s, e) => TriggerSyncAsync(true, true);
+            _trayIcon.DoubleClick += (s, e) => TriggerSyncAsync(true, "comments");
 
             // Low-overhead 3-second active-PowerPoint detector (0% CPU when POWERPNT is not running)
             _pollTimer = new System.Windows.Forms.Timer { Interval = 3000 };
@@ -273,7 +285,7 @@ namespace PptReview.OfficeCompanion
                         if (writeUtc > _lastDeckWriteUtc.AddMilliseconds(200))
                         {
                             _lastDeckWriteUtc = writeUtc;
-                            TriggerSyncAsync(false, false);
+                            TriggerSyncAsync(false, null);
                         }
                     }
                 }
@@ -315,7 +327,7 @@ namespace PptReview.OfficeCompanion
             UpdateUiState();
             if (syncImmediately)
             {
-                TriggerSyncAsync(false, false);
+                TriggerSyncAsync(false, null);
             }
         }
 
@@ -333,7 +345,7 @@ namespace PptReview.OfficeCompanion
                         if (!string.IsNullOrEmpty(_trackedDeckPath) && File.Exists(_trackedDeckPath))
                         {
                             try { _lastDeckWriteUtc = File.GetLastWriteTimeUtc(_trackedDeckPath); } catch { }
-                            TriggerSyncAsync(false, false);
+                            TriggerSyncAsync(false, null);
                         }
                     }, null);
                 }, null, 450, Timeout.Infinite);
@@ -358,7 +370,7 @@ namespace PptReview.OfficeCompanion
             }
         }
 
-        private void TriggerSyncAsync(bool userInitiated, bool copyPrompt)
+        private void TriggerSyncAsync(bool userInitiated, string copyScope)
         {
             string deck = _trackedDeckPath;
             if (string.IsNullOrEmpty(deck) || !File.Exists(deck))
@@ -377,7 +389,6 @@ namespace PptReview.OfficeCompanion
             {
                 try
                 {
-                    // Brief retry if PowerPoint is mid-flush during atomic save
                     SyncSummary summary = null;
                     Exception lastEx = null;
                     for (int attempt = 0; attempt < 3; attempt++)
@@ -400,23 +411,28 @@ namespace PptReview.OfficeCompanion
                     {
                         _lastSummary = summary;
                         UpdateUiState();
-                        if (copyPrompt && summary != null)
+                        if (!string.IsNullOrEmpty(copyScope) && summary != null)
                         {
-                            try { Clipboard.SetText(summary.AiPrompt); } catch { }
+                            string prompt = copyScope == "notes" ? summary.PromptNotesOnly : copyScope == "all" ? summary.PromptAll : summary.PromptCommentsOnly;
+                            string label = copyScope == "notes"
+                                ? string.Format("仅演讲者备注 ({0} 条)", summary.OpenNotes)
+                                : copyScope == "all"
+                                    ? string.Format("批注 ({0}) + 备注 ({1})", summary.OpenComments, summary.OpenNotes)
+                                    : string.Format("仅审阅批注 ({0} 条 · 不改备注)", summary.OpenComments);
+                            try { Clipboard.SetText(prompt); } catch { }
                             _trayIcon.ShowBalloonTip(
                                 2800,
                                 "已复制 AI 修改指令",
-                                string.Format("共 {0} 条待处理（批注 {1} · 备注 {2}），耗时 {3}ms，可直接粘贴给 AI。",
-                                    summary.OpenComments, summary.CommentCount, summary.NoteCount, summary.ElapsedMs),
+                                string.Format("范围：{0}，耗时 {1}ms，可直接粘贴给 AI。", label, summary.ElapsedMs),
                                 ToolTipIcon.Info);
                         }
                         else if ((userInitiated || _showBalloon) && summary != null)
                         {
                             _trayIcon.ShowBalloonTip(
                                 2200,
-                                "批注 JSON 已自动刷新",
-                                string.Format("{0}：提取批注 {1} 条、备注 {2} 条（待处理 {3} 条 · {4}ms）",
-                                    Path.GetFileName(summary.DeckPath), summary.CommentCount, summary.NoteCount, summary.OpenComments, summary.ElapsedMs),
+                                "批注与备注已分类刷新",
+                                string.Format("{0}：批注待处理 {1} 条 · 备注 {2} 条（{3}ms）",
+                                    Path.GetFileName(summary.DeckPath), summary.OpenComments, summary.TotalNotes, summary.ElapsedMs),
                                 ToolTipIcon.Info);
                         }
                     }, null);
@@ -434,6 +450,7 @@ namespace PptReview.OfficeCompanion
                 finally
                 {
                     _syncInProgress = false;
+                    try { GC.Collect(1, GCCollectionMode.Optimized); } catch { }
                 }
             });
         }
@@ -442,7 +459,9 @@ namespace PptReview.OfficeCompanion
         {
             bool hasDeck = !string.IsNullOrEmpty(_trackedDeckPath) && File.Exists(_trackedDeckPath);
             _miSyncNow.Enabled = hasDeck;
-            _miCopyAi.Enabled = hasDeck;
+            _miCopyComments.Enabled = hasDeck;
+            _miCopyNotes.Enabled = hasDeck;
+            _miCopyAll.Enabled = hasDeck;
             _miOpenJson.Enabled = hasDeck;
             _miReveal.Enabled = hasDeck;
             _miOpenStandalone.Enabled = hasDeck;
@@ -451,7 +470,9 @@ namespace PptReview.OfficeCompanion
             if (!hasDeck)
             {
                 _miStatus.Text = "未检测到已打开的 PowerPoint (.pptx)";
-                _miCopyAi.Text = "一键复制给 AI";
+                _miCopyComments.Text = "仅复制「批注」给 AI（默认 · 不改备注）";
+                _miCopyNotes.Text = "仅复制「备注」给 AI";
+                _miCopyAll.Text = "复制「批注 + 备注」给 AI";
                 _trayIcon.Text = "PPT Review 后台助手（待机 · 0 端口）";
                 return;
             }
@@ -459,10 +480,12 @@ namespace PptReview.OfficeCompanion
             string name = Path.GetFileName(_trackedDeckPath);
             if (_lastSummary != null && string.Equals(_lastSummary.DeckPath, _trackedDeckPath, StringComparison.OrdinalIgnoreCase))
             {
-                _miStatus.Text = string.Format("监听中：{0}（批注 {1} / 备注 {2} · 待处理 {3}）",
-                    name, _lastSummary.CommentCount, _lastSummary.NoteCount, _lastSummary.OpenComments);
-                _miCopyAi.Text = string.Format("一键复制给 AI ({0} 条待处理)", _lastSummary.OpenComments);
-                string tip = string.Format("PPT Review: {0} ({1} 条待处理)", name, _lastSummary.OpenComments);
+                _miStatus.Text = string.Format("监听中：{0}（批注 {1} · 备注 {2}）",
+                    name, _lastSummary.OpenComments, _lastSummary.OpenNotes);
+                _miCopyComments.Text = string.Format("仅复制「批注」给 AI（{0} 条 · 不改备注）", _lastSummary.OpenComments);
+                _miCopyNotes.Text = string.Format("仅复制「备注」给 AI（{0} 条）", _lastSummary.OpenNotes);
+                _miCopyAll.Text = string.Format("复制「批注 + 备注」给 AI（共 {0} 条）", _lastSummary.OpenComments + _lastSummary.OpenNotes);
+                string tip = string.Format("PPT Review: {0} (批注{1}/备注{2})", name, _lastSummary.OpenComments, _lastSummary.OpenNotes);
                 _trayIcon.Text = tip.Length > 63 ? tip.Substring(0, 60) + "..." : tip;
             }
             else
@@ -477,7 +500,7 @@ namespace PptReview.OfficeCompanion
         {
             if (string.IsNullOrEmpty(_trackedDeckPath)) return;
             string json = PptNotesExtractor.GetCommentsJsonPath(_trackedDeckPath);
-            if (!File.Exists(json)) TriggerSyncAsync(false, false);
+            if (!File.Exists(json)) TriggerSyncAsync(false, null);
             if (File.Exists(json))
             {
                 try { Process.Start(new ProcessStartInfo(json) { UseShellExecute = true }); } catch { }

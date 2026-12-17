@@ -10,8 +10,8 @@ using PptReview.OfficeCompanion;
 
 [assembly: AssemblyTitle("PptReviewRibbonAddin")]
 [assembly: AssemblyDescription("Lightweight Microsoft PowerPoint Ribbon Add-in for PPT Review (Zero-Port)")]
-[assembly: AssemblyVersion("0.3.0.0")]
-[assembly: AssemblyFileVersion("0.3.0.0")]
+[assembly: AssemblyVersion("0.3.1.0")]
+[assembly: AssemblyFileVersion("0.3.1.0")]
 
 namespace PptReview.OfficeAddin
 {
@@ -226,14 +226,21 @@ namespace PptReview.OfficeAddin
                 "    <tabs>" +
                 "      <tab idMso=\"TabHome\">" +
                 "        <group id=\"PptReviewHomeGroup\" label=\"AI 审阅\">" +
-                "          <button id=\"BtnHomeSync\" label=\"提取批注\" size=\"large\" imageMso=\"ReviewShowMarkup\"" +
-                "                  screentip=\"提取批注与备注\"" +
-                "                  supertip=\"提取当前 PPT 审阅批注位置与演讲者备注，刷新同目录 .ppt-comments.json\"" +
+                "          <button id=\"BtnHomeSync\" label=\"提取更新\" size=\"large\" imageMso=\"ReviewShowMarkup\"" +
+                "                  screentip=\"分别提取批注与备注\"" +
+                "                  supertip=\"提取当前 PPT 的审阅批注（含位置/锚点）与演讲者备注，分类写入 .ppt-comments.json\"" +
                 "                  onAction=\"OnSyncClick\" />" +
-                "          <button id=\"BtnHomeCopyAi\" label=\"复制给 AI\" size=\"large\" imageMso=\"Copy\"" +
-                "                  screentip=\"复制 AI 改稿指令\"" +
-                "                  supertip=\"自动提取最新批注与备注，并复制给 AI 的完整改稿提示词到剪贴板\"" +
-                "                  onAction=\"OnCopyAiClick\" />" +
+                "          <splitButton id=\"SplitHomeCopyAi\" size=\"large\">" +
+                "            <button id=\"BtnHomeCopyAi\" label=\"复制给 AI\" imageMso=\"Copy\"" +
+                "                    screentip=\"默认仅复制「审阅批注」给 AI\"" +
+                "                    supertip=\"一键复制待处理的审阅批注给 AI（保留各页演讲者备注不动）；点下拉箭头可单独复制备注或全部\"" +
+                "                    onAction=\"OnCopyCommentsClick\" />" +
+                "            <menu id=\"MenuHomeCopyAi\">" +
+                "              <button id=\"MenuHomeCopyComments\" label=\"仅复制批注给 AI（默认 · 不改备注）\" imageMso=\"ReviewNewComment\" onAction=\"OnCopyCommentsClick\" />" +
+                "              <button id=\"MenuHomeCopyNotes\" label=\"仅复制演讲者备注给 AI\" imageMso=\"SlideNotesPageView\" onAction=\"OnCopyNotesClick\" />" +
+                "              <button id=\"MenuHomeCopyAll\" label=\"复制批注 + 备注给 AI\" imageMso=\"Copy\" onAction=\"OnCopyAllClick\" />" +
+                "            </menu>" +
+                "          </splitButton>" +
                 "          <button id=\"BtnHomeTray\" label=\"后台助手\" size=\"large\" imageMso=\"Refresh\"" +
                 "                  screentip=\"启动轻量后台托盘小工具\"" +
                 "                  supertip=\"在系统托盘轻量化运行，随 PPT 保存实时刷新并支持安全热重载\"" +
@@ -242,10 +249,17 @@ namespace PptReview.OfficeAddin
                 "      </tab>" +
                 "      <tab idMso=\"TabReview\">" +
                 "        <group id=\"PptReviewRevGroup\" label=\"AI 审阅\">" +
-                "          <button id=\"BtnRevSync\" label=\"提取批注\" size=\"large\" imageMso=\"ReviewShowMarkup\"" +
-                "                  screentip=\"提取批注与备注\" onAction=\"OnSyncClick\" />" +
-                "          <button id=\"BtnRevCopyAi\" label=\"复制给 AI\" size=\"large\" imageMso=\"Copy\"" +
-                "                  screentip=\"复制 AI 改稿指令\" onAction=\"OnCopyAiClick\" />" +
+                "          <button id=\"BtnRevSync\" label=\"提取更新\" size=\"large\" imageMso=\"ReviewShowMarkup\"" +
+                "                  screentip=\"分别提取批注与备注\" onAction=\"OnSyncClick\" />" +
+                "          <splitButton id=\"SplitRevCopyAi\" size=\"large\">" +
+                "            <button id=\"BtnRevCopyAi\" label=\"复制给 AI\" imageMso=\"Copy\"" +
+                "                    screentip=\"默认仅复制「审阅批注」给 AI\" onAction=\"OnCopyCommentsClick\" />" +
+                "            <menu id=\"MenuRevCopyAi\">" +
+                "              <button id=\"MenuRevCopyComments\" label=\"仅复制批注给 AI（默认 · 不改备注）\" imageMso=\"ReviewNewComment\" onAction=\"OnCopyCommentsClick\" />" +
+                "              <button id=\"MenuRevCopyNotes\" label=\"仅复制演讲者备注给 AI\" imageMso=\"SlideNotesPageView\" onAction=\"OnCopyNotesClick\" />" +
+                "              <button id=\"MenuRevCopyAll\" label=\"复制批注 + 备注给 AI\" imageMso=\"Copy\" onAction=\"OnCopyAllClick\" />" +
+                "            </menu>" +
+                "          </splitButton>" +
                 "          <button id=\"BtnRevTray\" label=\"后台助手\" size=\"large\" imageMso=\"Refresh\"" +
                 "                  screentip=\"启动轻量后台托盘小工具\" onAction=\"OnTrayClick\" />" +
                 "        </group>" +
@@ -303,18 +317,19 @@ namespace PptReview.OfficeAddin
                 var summary = PptNotesExtractor.SyncToCommentsJson(pair.Item1, true, snapPath);
                 MessageBox.Show(
                     string.Format(
-                        "提取完成（耗时 {0} ms）：\n\n" +
-                        "• 审阅批注（含位置/锚点）：{1} 条\n" +
-                        "• 演讲者备注（Notes）：{2} 条\n" +
-                        "• 当前待处理总计：{3} 条（已解决 {4} 条）\n\n" +
-                        "已刷新：{5}",
+                        "提取完成（耗时 {0} ms，批注与备注已分类保存）：\n\n" +
+                        "• 【审阅批注】共 {1} 条（待处理 {2} 条 / 已解决 {3} 条，含坐标与锚定元素）\n" +
+                        "• 【演讲者备注】共 {4} 条（待处理 {5} 条 / 已解决 {6} 条）\n\n" +
+                        "已刷新：{7}",
                         summary.ElapsedMs,
-                        summary.CommentCount,
-                        summary.NoteCount,
+                        summary.TotalComments,
                         summary.OpenComments,
                         summary.ResolvedComments,
+                        summary.TotalNotes,
+                        summary.OpenNotes,
+                        summary.ResolvedNotes,
                         summary.CommentsPath),
-                    "PPT Review · 提取成功",
+                    "PPT Review · 分类提取成功",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Information);
             }
@@ -328,7 +343,28 @@ namespace PptReview.OfficeAddin
             }
         }
 
+        public void OnCopyCommentsClick(object control)
+        {
+            CopyByScope("comments");
+        }
+
+        public void OnCopyNotesClick(object control)
+        {
+            CopyByScope("notes");
+        }
+
+        public void OnCopyAllClick(object control)
+        {
+            CopyByScope("all");
+        }
+
+        // Backward-compatible alias
         public void OnCopyAiClick(object control)
+        {
+            CopyByScope("comments");
+        }
+
+        private void CopyByScope(string scope)
         {
             string snapPath = null;
             try
@@ -338,16 +374,21 @@ namespace PptReview.OfficeAddin
                 snapPath = pair.Item2;
 
                 var summary = PptNotesExtractor.SyncToCommentsJson(pair.Item1, true, snapPath);
-                Clipboard.SetText(summary.AiPrompt);
+                string prompt = scope == "notes" ? summary.PromptNotesOnly : scope == "all" ? summary.PromptAll : summary.PromptCommentsOnly;
+                string label = scope == "notes"
+                    ? string.Format("仅演讲者备注（{0} 条待处理）", summary.OpenNotes)
+                    : scope == "all"
+                        ? string.Format("审阅批注 ({0} 条) + 演讲者备注 ({1} 条)", summary.OpenComments, summary.OpenNotes)
+                        : string.Format("仅审阅批注（{0} 条待处理 · 保留演讲者备注不动）", summary.OpenComments);
+
+                Clipboard.SetText(prompt);
                 MessageBox.Show(
                     string.Format(
                         "已复制 AI 修改指令到剪贴板！\n\n" +
-                        "• 共 {0} 条待处理（PPT 批注 {1} 条 · 演讲者备注 {2} 条）\n" +
-                        "• 批注 JSON：{3}\n\n" +
+                        "• 发送范围：{0}\n" +
+                        "• 批注 JSON：{1}\n\n" +
                         "直接粘贴到 Codex / OpenCode / Antigravity / Orca 即可让 AI 精准改稿。",
-                        summary.OpenComments,
-                        summary.CommentCount,
-                        summary.NoteCount,
+                        label,
                         summary.CommentsPath),
                     "PPT Review · 已复制给 AI",
                     MessageBoxButtons.OK,

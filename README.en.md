@@ -2,9 +2,9 @@
 
 [简体中文](./README.md) | **English**
 
-A **strictly zero-port** local PPT visual review and AI-assisted editing suite (`v0.3.0`), available in **two complementary modes**:
-1. **Standalone Visual Review App / Orca Sidebar Plugin**: Render slides inside a native Windows WebView2 window or Orca sidebar with **mouse-wheel slide flipping, filmstrip wheel/drag scrolling, silent auto-refresh, and Before/After curtain comparison**. Click-to-pin or drag-to-box to save structured feedback into a sibling `.ppt-comments.json`.
-2. **Microsoft PowerPoint Lightweight Companion + Minimal Ribbon Add-in (`office-addin/`)**: Built for users editing directly inside official Microsoft PowerPoint. Consists of a **~43 KB native Ribbon COM add-in** and a **~60 KB system-tray daemon** with zero external dependencies, zero macro warnings, and non-locking snapshot reads—extracting **Modern Comments (M365/2021 positions & anchored shapes), Classic Comments, and Speaker Notes** and auto-refreshing the exact same `.ppt-comments.json` on save.
+A **strictly zero-port** local PPT visual review and AI-assisted editing suite (`v0.3.1`), available in **two complementary modes**:
+1. **Standalone Visual Review App / Orca Sidebar Plugin**: Render slides inside a native Windows WebView2 window or Orca sidebar with **clean separation of Review Comments vs. Speaker Notes (defaulting AI prompts to comments-only)**, **mouse-wheel slide flipping, filmstrip wheel/drag scrolling, silent auto-refresh, and Before/After curtain comparison**. Click-to-pin or drag-to-box to save structured feedback into a sibling `.ppt-comments.json`.
+2. **Microsoft PowerPoint Lightweight Companion + Minimal Ribbon Add-in (`office-addin/`)**: Built for users editing directly inside official Microsoft PowerPoint. Consists of a **~49 KB native Ribbon COM add-in** and a **~65 KB system-tray daemon** with zero external dependencies, zero macro warnings, non-locking snapshot reads, and lock-safe live upgrades—separating **Modern/Classic Comments** from **Speaker Notes** inside the exact same `.ppt-comments.json`.
 
 Both modes share the **exact same `.ppt-comments.json` schema** and connect seamlessly to **Codex, OpenCode, Antigravity, Orca, Claude Code, Cursor**, or any MCP-compatible AI agent via the built-in `stdio` MCP server.
 
@@ -18,7 +18,7 @@ Both modes share the **exact same `.ppt-comments.json` schema** and connect seam
 | **Requires PowerPoint Open?** | **No** (default `officecli` engine renders decks in seconds; optional PowerPoint COM fallback) | **Works alongside official PowerPoint** (syncs automatically as you write native comments and speaker notes) |
 | **Annotation Sources** | Interactive canvas **click-to-pin, drag-to-box, and slide-level notes** with automatic shape hit-testing | Extracts official PowerPoint **Modern Comments (coordinates + anchored shape + thread replies)**, **Classic Comments**, and **Speaker Notes** |
 | **Signature Capabilities** | Wheel slide flipping, filmstrip wheel/drag scrolling, silent auto-refresh, **Before/After curtain comparison** | **Zero disruption to native Office workflow**, 1-click Ribbon buttons (`Extract` / `Copy for AI` / `Tray Companion`), auto-sync on `Ctrl+S`, safe hot-reload returning to your current slide |
-| **Footprint & Overhead** | Uses Node.js 22+ and system WebView2 (~120–200 MB while window is open) | Pure built-in `.NET Framework 4.8` (zero runtime downloads): **~60 KB tray EXE + ~43 KB Ribbon DLL**, ~20–30 MB resident RAM, **0% idle CPU** |
+| **Footprint & Overhead** | Uses Node.js 22+ and system WebView2 (~120–200 MB while window is open) | Pure built-in `.NET Framework 4.8` (zero runtime downloads): **~65 KB tray EXE + ~49 KB Ribbon DLL**, ~20–30 MB resident RAM, **0% idle CPU** |
 | **File Locking & AI Edits** | `officecli` never locks `.pptx`, so AI can edit directly on disk while the viewer silently refreshes | Reads open decks cleanly via detached `SaveCopyAs` snapshots (never interrupts editing); tray offers safe hot-reload after AI edits |
 | **Data Interop** | Writes & watches sibling `<deck>.ppt-comments.json` (preserves manual pins/boxes) | Non-destructively merges into the **same** `<deck>.ppt-comments.json` (preserves manual pins/boxes; reconciles PowerPoint items by `externalId`) |
 | **Best For** | **AI batch-revision loop**: draw boxes, inspect Before/After diffs without opening PowerPoint | **Native PowerPoint authoring**: stay inside Microsoft PowerPoint during meetings/edits, leave native comments/notes, and send them to AI in 1 click |
@@ -27,7 +27,20 @@ Both modes share the **exact same `.ppt-comments.json` schema** and connect seam
 
 ---
 
-## What's New in v0.3.0
+## What's New in v0.3.1
+
+### Clean Separation of Review Comments vs. Speaker Notes (v0.3.1 Highlight)
+- **Decoupled Schema**: `.ppt-comments.json` stores **Review Comments (`comments[]`, IDs `c-NNN`)** and **Speaker Notes (`notes[]`, IDs `n-NNN`)** in separate arrays with independent counters (`summary` and `notesSummary`). Legacy `source: "powerpoint-note"` entries inside `comments[]` are automatically migrated into `notes[]` on read.
+- **Comments-Only AI Prompts by Default**: Across the desktop app, PowerPoint Ribbon, system tray, CLI, and MCP server, prompt generation defaults to `scope = "comments"` and explicitly instructs the AI not to alter existing slide speaker notes.
+- **Flexible Scope Controls Everywhere**:
+  - **Standalone App / Orca Sidebar**: Right pane features 3 tabs (**Slide | Comments | Notes**), toolbar adds an AI scope selector (**Comments Only [default] / Current Slide / Notes Only / Comments + Notes**), plus 4 one-click quick-phrase chips in the comment composer.
+  - **Microsoft PowerPoint Ribbon**: Upgraded to a native Office **`splitButton`**—clicking the primary button copies **Comments only**, while the dropdown offers **Notes only** or **Comments + Notes**.
+  - **System Tray & CLI**: Tray context menu splits into 3 copy modes; CLI adds `--scope comments|notes|all` and `--slide <n>`.
+- **Full-Codebase Audit Fixes**:
+  - Synced Windows native titlebar dark/light chrome with system `AppsUseLightTheme` via `DWMWA_USE_IMMERSIVE_DARK_MODE`.
+  - Eliminated rapid-wheel slide-navigation race condition in `ui/main.js`.
+  - Unescaped HTML sequences (`\u0026`/`\u003c`) and added defensive key lookups + 3-retry COM `SaveCopyAs` backoff in `PptNotesExtractor.cs`.
+  - Upgraded `office-addin/install.ps1` to versioned lock-safe DLL deployment so upgrades succeed cleanly even while PowerPoint is open.
 
 ### Standalone App & Orca Sidebar
 - **Strictly Zero-Port**: Orca IPC, WebView2 `SetVirtualHostNameToFolderMapping` + `stdin/stdout` NDJSON, and pure `stdio` MCP—zero listening TCP/UDP ports anywhere.
@@ -41,13 +54,13 @@ Both modes share the **exact same `.ppt-comments.json` schema** and connect seam
 - **Fixed Missing `S/s` Characters in PowerPoint COM Shape Extraction**: Fixed a regex escaping bug (`'\s+'` vs `'\\s+'`) in the embedded PowerShell script that previously stripped `S`/`s` characters from extracted shape snippets (e.g., `USB` → `U B`, `Poseidon` → `Po eidon`), and bumped cache schema to v3 so old caches refresh cleanly.
 
 ### Official Microsoft PowerPoint Companion & Minimal Ribbon Add-in
-- **Minimal Native Ribbon Group (`AI 审阅`)**: Zero-admin `HKCU` COM registration, zero VSTO runtime, zero VBA macro prompts. Adds 3 compact buttons to PowerPoint's **Home (`TabHome`)** and **Review (`TabReview`)** tabs:
-  - **Extract Comments**: Captures a detached snapshot (even for unsaved edits), extracts Modern Comments, Classic Comments, and Speaker Notes with exact coordinates and hit shapes, and refreshes `.ppt-comments.json` in ~40–100 ms.
-  - **Copy for AI**: Extracts the latest comments/notes and copies the full structured revision prompt directly to the clipboard.
-  - **Tray Companion**: Launches the lightweight 60 KB system-tray daemon.
+- **Minimal Native Ribbon Group (`AI 审阅`)**: Zero-admin `HKCU` COM registration, zero VSTO runtime, zero VBA macro prompts. Adds compact controls to PowerPoint's **Home (`TabHome`)** and **Review (`TabReview`)** tabs:
+  - **Extract Comments**: Captures a detached snapshot (even for unsaved edits), extracts Modern Comments, Classic Comments, and Speaker Notes with exact coordinates and hit shapes, and refreshes `comments[]` and `notes[]` separately in ~40–100 ms.
+  - **Copy for AI (Split Button)**: Primary click copies **Comments only** (preserving speaker notes); dropdown lets you choose **Notes only** or **Comments + Notes**.
+  - **Tray Companion**: Launches the lightweight 65 KB system-tray daemon.
 - **Lightweight System-Tray Daemon (`ppt-review-tray.exe`)**:
   - Auto-detects the active `.pptx` in PowerPoint and uses kernel `FileSystemWatcher` to refresh `.ppt-comments.json` whenever you hit `Ctrl+S`.
-  - Includes toggle for Speaker Notes extraction, double-click to copy AI prompt, safe hot-reload (reopens AI-edited PPT and jumps back to your slide), and fast zero-UI CLI flags (`--extract <file.pptx>` / `--copy-ai <file.pptx>`).
+  - Includes toggle for Speaker Notes extraction, double-click to copy Comments-only AI prompt, safe hot-reload (reopens AI-edited PPT and jumps back to your slide), and fast zero-UI CLI flags (`--extract <file.pptx>` / `--copy-ai <file.pptx> [--scope comments|notes|all]`).
 
 ---
 
@@ -138,11 +151,12 @@ npm run build-installer
 
 ### 1. Standalone Zero-Port CLI
 ```powershell
-ppt-review open ./presentation.pptx             # Launch zero-port desktop review window
-ppt-review comments ./presentation.pptx         # List pending comments
-ppt-review resolve ./presentation.pptx c-001    # Resolve comments (pass --reopen to revert)
-ppt-review prompt ./presentation.pptx           # Print ready-to-paste AI revision prompt
-ppt-review render ./presentation.pptx --force   # Force re-render and refresh cache
+ppt-review open ./presentation.pptx                             # Launch zero-port desktop review window
+ppt-review comments ./presentation.pptx                         # List pending comments (--scope notes|all available)
+ppt-review resolve ./presentation.pptx c-001 n-001              # Resolve comment or note IDs (--reopen to revert)
+ppt-review prompt ./presentation.pptx                           # Build comments-only AI revision prompt (notes untouched)
+ppt-review prompt ./presentation.pptx --scope notes --slide 5   # Export slide 5 speaker notes / --scope all for both
+ppt-review render ./presentation.pptx --force                   # Force re-render and refresh cache
 ```
 
 ### 2. Connect to Any MCP-Compatible AI Platform
@@ -183,11 +197,11 @@ args = []
 | Tool | Description |
 | :--- | :--- |
 | `ppt_review_open` | Render a deck and open the strictly zero-port desktop review window |
-| `ppt_review_list_comments` | Read comments from `.ppt-comments.json` (filter by status/slide) |
-| `ppt_review_resolve` | Mark one or more comment IDs as `resolved` or `open` |
+| `ppt_review_list_comments` | Read `.ppt-comments.json` (filter by `scope: comments\|notes\|all`, status, or slide; defaults to `comments`) |
+| `ppt_review_resolve` | Mark one or more comment (`c-NNN`) or note (`n-NNN`) IDs as `resolved` or `open` |
 | `ppt_review_add_comment` | Programmatically add a pin/box/slide comment (auto-detects hit shape) |
 | `ppt_review_render` | Render/re-render slides and return titles and shape `data-path` entries |
-| `ppt_review_prompt` | Build a structured revision prompt from all pending comments |
+| `ppt_review_prompt` | Build a structured AI revision prompt (defaults to `scope: "comments"` keeping speaker notes untouched; supports `notes`/`all` and `slide`) |
 | `ppt_review_officecli_info` | Return the resolved `officecli` binary path and source (`env` / `embedded` / `system`) |
 
 ### 3. Orca Sidebar Plugin
@@ -211,7 +225,8 @@ Both the standalone review app and the Microsoft PowerPoint companion read and w
   "commentsPath": "C:\\path\\to\\deck.ppt-comments.json",
   "slideCount": 12,
   "slideSize": { "width": 960, "height": 720, "aspectRatio": "4:3" },
-  "summary": { "total": 2, "open": 2, "resolved": 0 },
+  "summary": { "total": 1, "open": 1, "resolved": 0 },
+  "notesSummary": { "total": 1, "open": 1, "resolved": 0 },
   "comments": [
     {
       "id": "c-001",
@@ -229,6 +244,18 @@ Both the standalone review app and the Microsoft PowerPoint companion read and w
         "textSnippet": "Product Architecture Overview",
         "box": { "x": 4.6, "y": 4.6, "w": 91.1, "h": 8.2 }
       },
+      "status": "open",
+      "createdAt": "2026-12-17T01:50:00.000Z",
+      "updatedAt": "2026-12-17T01:50:00.000Z"
+    }
+  ],
+  "notes": [
+    {
+      "id": "n-001",
+      "slide": 2,
+      "text": "Speaker note: source Q2 2026 analyst report — excluded from AI prompts by default",
+      "source": "powerpoint-note",
+      "externalId": "ppt-note-2",
       "status": "open",
       "createdAt": "2026-12-17T01:50:00.000Z",
       "updatedAt": "2026-12-17T01:50:00.000Z"

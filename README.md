@@ -2,9 +2,9 @@
 
 **简体中文** | [English](./README.en.md)
 
-**严格 0 端口**的本地 PPT 视觉审阅与 AI 改稿协作套件（`v0.3.0`）。同时提供两种互补形态：
-1. **独立视觉审阅应用 / Orca 侧边栏插件**：在独立原生桌面窗口或 Orca 侧边栏中渲染每页幻灯片，支持**滚轮翻页、缩略图滚轮/拖拽滚动、自动刷新、修改前后拉帘对比**，单击打点 / 拖动框选写评论并实时写入同目录 `.ppt-comments.json`。
-2. **正版 Microsoft PowerPoint 轻量后台小工具 + 顶部菜单栏极简按钮 (`office-addin/`)**：面向习惯直接在正版 PowerPoint 中审阅的用户，提供 **~43 KB 原生 Ribbon COM 插件** 与 **~60 KB 托盘守护进程**，零依赖、零宏警告、不锁文件，自动提取 PowerPoint **现代批注 / 经典批注位置与演讲者备注** 并随保存实时刷新同一份 `.ppt-comments.json`。
+**严格 0 端口**的本地 PPT 视觉审阅与 AI 改稿协作套件（`v0.3.1`）。同时提供两种互补形态：
+1. **独立视觉审阅应用 / Orca 侧边栏插件**：在独立原生桌面窗口或 Orca 侧边栏中渲染每页幻灯片，支持**批注与演讲者备注彻底分离（默认仅复制批注给 AI）**、**滚轮翻页、缩略图滚轮/拖拽滚动、自动刷新、修改前后拉帘对比**，单击打点 / 拖动框选写评论并实时写入同目录 `.ppt-comments.json`。
+2. **正版 Microsoft PowerPoint 轻量后台小工具 + 顶部菜单栏极简按钮 (`office-addin/`)**：面向习惯直接在正版 PowerPoint 中审阅的用户，提供 **~49 KB 原生 Ribbon COM 插件** 与 **~65 KB 托盘守护进程**，零依赖、零宏警告、不锁文件、升级免关 PPT，自动将 **现代批注 / 经典批注** 与 **演讲者备注** 分离写入同一份 `.ppt-comments.json`。
 
 两种形态共用**完全一致的 `.ppt-comments.json` 协议**与 **标准 `stdio` MCP Server**，无缝接入 **Codex、OpenCode、Antigravity、Orca、Claude Code、Cursor** 等任意 AI 平台。
 
@@ -18,7 +18,7 @@
 | **是否需要打开 PowerPoint** | **不需要**（默认 `officecli` 引擎秒级渲染，也可一键切换 PowerPoint COM） | **配合正版 PowerPoint 使用**（在你正常编辑 / 写原生批注和演讲者备注时自动同步） |
 | **批注/备注来源** | 在画布上**单击打点、拖动框选、整页批注**，自动识别命中元素路径 | 直接提取正版 PPT 里的**现代批注（M365/2021 坐标与锚定元素）**、**经典批注坐标**与**底部演讲者备注（Notes）** |
 | **核心看家功能** | 滚轮翻页、预览条滚轮/拖拽滚动、自动静默刷新、**修改前后拉帘对比（Before/After）** | **不中断原生 PPT 编辑流**、顶部功能区一键「提取批注 / 复制给 AI / 后台助手」、保存 (`Ctrl+S`) 自动刷新、AI 改完后安全热重载并跳回原页 |
-| **体积与资源占用** | 依赖 Node.js 22+ 与系统 WebView2（窗口打开时约 ~120–200 MB） | 纯原生 `.NET Framework 4.8`（Windows 内置零依赖），**托盘 exe ~60 KB + Ribbon DLL ~43 KB**，常驻内存 ~20–30 MB，待机 **0% CPU** |
+| **体积与资源占用** | 依赖 Node.js 22+ 与系统 WebView2（窗口打开时约 ~120–200 MB） | 纯原生 `.NET Framework 4.8`（Windows 内置零依赖），**托盘 exe ~65 KB + Ribbon DLL ~49 KB**，常驻内存 ~20–30 MB，待机 **0% CPU** |
 | **文件锁与并发改稿** | `officecli` 引擎全程不锁 `.pptx`，AI 可随时直接写回磁盘，窗口自动刷新对比 | 读取时通过非阻塞快照（`SaveCopyAs`）绝不干扰编辑；AI 改稿后可通过托盘「安全热重载」自动回到原页 |
 | **数据互通** | 写入并监听同目录 `<文件名>.ppt-comments.json`（保留手动打点） | 增量合并到**同一份** `<文件名>.ppt-comments.json`（保留手动打点，仅按 `externalId` 同步 PPT 批注与备注） |
 | **适合什么场景？** | **AI 批量改稿闭环主力**：不需反复开关 PPT，适合边看图、框选批注、AI 自动改稿、拉帘验收前后差异 | **原生 Office 深度编辑流**：在正版 PowerPoint 里自己改版/开会评审时顺手加批注和备注，随时一键喂给 AI 处理 |
@@ -27,30 +27,40 @@
 
 ---
 
-## v0.3.0 核心特性
+## v0.3.1 核心特性
+
+### 批注与演讲者备注彻底分离（v0.3.1 重点升级）
+- **数据结构彻底解耦**：`.ppt-comments.json` 将 **审阅批注 (`comments[]`, ID `c-NNN`)** 与 **演讲者备注 (`notes[]`, ID `n-NNN`)** 完全分库存储，各自维护独立计数 `summary` 与 `notesSummary`；读取旧版 JSON 时自动将历史 `source: "powerpoint-note"` 条目无损迁移至 `notes[]`。
+- **默认仅修改批注，不误改备注**：独立客户端、PowerPoint 顶部按钮、系统托盘、CLI 与 MCP 的「复制/生成给 AI」均**默认 `scope = comments`**，并在提示词末尾显式声明「仅处理审阅批注，请勿改动各页原有的演讲者备注（Notes）」。
+- **按需自由切换发送范围**：
+  - **独立客户端 / Orca 侧边栏**：右侧栏升级三段切换 **「本页 | 批注 | 备注」**；顶栏「复制给 AI」旁新增范围选择器：**仅批注（默认）/ 本页批注 / 仅备注 / 批注+备注**，并新增 4 个一键常用短语标签（删掉 / 精简文案 / 优化排版 / 强化配色）。
+  - **正版 PowerPoint 顶部菜单栏**：升级原生 Office **`splitButton`** 下拉菜单——主按钮单击默认「仅复制批注给 AI」，下拉可按需选择「仅复制演讲者备注给 AI」或「复制批注 + 备注给 AI」。
+  - **系统托盘与命令行**：托盘右键拆分 3 个复制菜单，CLI 支持 `--scope comments|notes|all` 与 `--slide <n>`。
+- **稳定性与细节打磨（v0.3.1 全量自检修复）**：
+  - 修复 Windows 桌面窗深色标题栏适配（自动跟随系统 `AppsUseLightTheme`）；修复快速滚轮翻页竞态；修复 C# `JavaScriptSerializer` 写出 `\u0026`/`\u003c` 转义与缺键异常；为 COM `SaveCopyAs` 增加重试退避；升级 `office-addin/install.ps1` 为**版本目录无锁部署**，即使正版 PowerPoint 处于打开状态也可无缝升级。
 
 ### 独立审阅应用 / Orca 侧边栏
 - **严格零端口（Zero-Port）**：Orca IPC / WebView2 `SetVirtualHostNameToFolderMapping` + `stdin/stdout` NDJSON / `stdio` MCP，全链路不监听任何 TCP/UDP 端口。
-- **流畅翻页与预览滚动（v0.3.0 新增）**：
+- **流畅翻页与预览滚动**：
   - **主画布智能滚轮**：适配状态下鼠标滚轮直接上/下翻页（带防抖与触控板阈值）；`Ctrl + 滚轮` 缩放；放大状态下 `Alt + 滚轮` 仍可翻页。
   - **预览缩略图条交互**：悬停垂直滚轮自动映射为横向滚动，支持鼠标按住拖拽滑动（区分单击切页与拖动）。
   - **快捷导航**：支持 `← / → / ↑ / ↓ / PageUp / PageDown / Home / End` 及点击页码 `5 / 35` 直接输入页码跳转；自动预加载相邻页（`±2`）。
-- **自动刷新与修改前后对比（v0.3.0 新增）**：
+- **自动刷新与修改前后对比**：
   - **自动刷新开关**（默认开启）：监听 `.pptx` 保存后防抖静默刷新，不闪全屏 loading，写批注期间自动延后不打断。
   - **改前 / 改后拉帘对比（Before / After）**：重渲染前自动保留上一版快照，支持点击「对比上一版」左右拖拽拉帘，或随时**按住空格键 (`Space`)** 瞬切查看改前画面。
-- **双渲染引擎 + 漏字根因修复（v0.3.0 修复）**：
+- **双渲染引擎 + 漏字根因修复**：
   - 修复 PowerPoint COM 引擎模板转义导致的 `S/s` 漏字缺陷（如 `USB` → `U B`、`Poseidon` → `Po eidon`），并升级缓存版本自动重建干净元数据。
   - 默认 `officecli` 引擎秒级渲染 + Shadow DOM 矢量缩放；一键切换 PowerPoint COM 或图片目录模式。
 
-### 正版 Microsoft PowerPoint 轻量后台小工具 + 顶部菜单栏插件（v0.3.0 新增）
+### 正版 Microsoft PowerPoint 轻量后台小工具 + 顶部菜单栏插件
 - **极简原生顶部菜单栏按钮**：无需管理员权限（仅写 `HKCU`）、无需 VSTO、无 VBA 宏弹窗，在正版 PowerPoint 的 **「开始 (TabHome)」** 和 **「审阅 (TabReview)」** 顶部功能区自动新增极简分组 **「AI 审阅」**：
-  - **提取批注**：即使刚写完尚未保存，也通过无损分离快照提取全部现代批注（坐标 + 锚定形状 + 回复线程 + 已解决状态）、经典批注与演讲者备注，~40–100ms 刷新同目录 `.ppt-comments.json`。
-  - **复制给 AI**：提取最新内容并一键把完整改稿指令复制到剪贴板，直接粘贴给任意 AI。
-  - **后台助手**：一键拉起 60 KB 系统托盘守护进程。
+  - **提取批注**：即使刚写完尚未保存，也通过无损分离快照提取全部现代批注（坐标 + 锚定形状 + 回复线程 + 已解决状态）、经典批注与演讲者备注，~40–100ms 分别刷新同目录 `.ppt-comments.json` 的 `comments[]` 与 `notes[]`。
+  - **复制给 AI（下拉分流）**：主按钮一键仅复制「审阅批注」给 AI（不动备注），下拉可选「仅备注」或「批注+备注」。
+  - **后台助手**：一键拉起 65 KB 系统托盘守护进程。
 - **轻量化后台托盘守护 (`ppt-review-tray.exe`)**：
   - 自动感知正版 PowerPoint 当前打开的 `.pptx`，内核级 `FileSystemWatcher` 监听 `Ctrl+S` 保存自动刷新 `.ppt-comments.json`。
-  - 支持右键切换「是否同时提取演讲者备注」、双击托盘图标一键复制给 AI、AI 改稿后一键「安全热重载当前 PPT（自动跳回原页）」。
-  - 同时支持零 UI 命令行模式：`ppt-review-tray.exe --extract <file.pptx>` / `--copy-ai <file.pptx>`。
+  - 支持右键切换「是否同时提取演讲者备注」、双击托盘图标默认仅复制批注给 AI、AI 改稿后一键「安全热重载当前 PPT（自动跳回原页）」。
+  - 同时支持零 UI 命令行模式：`ppt-review-tray.exe --extract <file.pptx>` / `--copy-ai <file.pptx> [--scope comments|notes|all]`。
 
 ---
 
@@ -141,11 +151,12 @@ npm run build-installer
 
 ### 1. 独立 0 端口 CLI（通吃所有终端与 AI 平台）
 ```powershell
-ppt-review open ./presentation.pptx             # 唤起 0 端口桌面审阅窗
-ppt-review comments ./presentation.pptx         # 查看待处理批注
-ppt-review resolve ./presentation.pptx c-001    # 标记已解决（--reopen 重新打开）
-ppt-review prompt ./presentation.pptx           # 生成给 AI 的完整改稿指令
-ppt-review render ./presentation.pptx --force   # 强制重渲染并更新缓存
+ppt-review open ./presentation.pptx                             # 唤起 0 端口桌面审阅窗
+ppt-review comments ./presentation.pptx                         # 仅查看待处理审阅批注（--scope notes|all 可切换）
+ppt-review resolve ./presentation.pptx c-001 n-001              # 标记批注或备注已解决（--reopen 重新打开）
+ppt-review prompt ./presentation.pptx                           # 生成仅含批注的 AI 改稿指令（默认不改动备注）
+ppt-review prompt ./presentation.pptx --scope notes --slide 5   # 仅导出第 5 页备注 / --scope all 合并导出
+ppt-review render ./presentation.pptx --force                   # 强制重渲染并更新缓存
 ```
 
 ### 2. 接入任意支持 MCP 的 AI 平台
@@ -186,11 +197,11 @@ args = []
 | 工具名 | 说明 |
 | :--- | :--- |
 | `ppt_review_open` | 渲染并唤起严格 0 端口独立桌面审阅窗口 |
-| `ppt_review_list_comments` | 读取 `.ppt-comments.json` 中的批注（支持按状态/页码筛选） |
-| `ppt_review_resolve` | 批量将批注标记为 `resolved` 或 `open` |
+| `ppt_review_list_comments` | 读取 `.ppt-comments.json`（支持 `scope: comments\|notes\|all` 与状态/页码筛选，默认 `comments`） |
+| `ppt_review_resolve` | 批量将批注（`c-NNN`）或备注（`n-NNN`）标记为 `resolved` 或 `open` |
 | `ppt_review_add_comment` | 程序化添加批注（带坐标时自动命中对应形状与 `data-path`） |
 | `ppt_review_render` | 触发重新渲染并返回各页标题与元素路径 |
-| `ppt_review_prompt` | 生成汇总待处理批注的 AI 改稿提示词 |
+| `ppt_review_prompt` | 生成 AI 改稿提示词（默认 `scope: "comments"` 仅改批注不动备注；支持 `notes`/`all` 及 `slide` 过滤） |
 | `ppt_review_officecli_info` | 返回解析到的 `officecli` 路径与来源（`env` / `embedded` / `system`） |
 
 ### 3. Orca 侧边栏插件
@@ -214,7 +225,8 @@ orca plugin open local.ppt-review
   "commentsPath": "C:\\path\\to\\deck.ppt-comments.json",
   "slideCount": 12,
   "slideSize": { "width": 960, "height": 720, "aspectRatio": "4:3" },
-  "summary": { "total": 2, "open": 2, "resolved": 0 },
+  "summary": { "total": 1, "open": 1, "resolved": 0 },
+  "notesSummary": { "total": 1, "open": 1, "resolved": 0 },
   "comments": [
     {
       "id": "c-001",
@@ -232,6 +244,18 @@ orca plugin open local.ppt-review
         "textSnippet": "产品架构总览",
         "box": { "x": 4.6, "y": 4.6, "w": 91.1, "h": 8.2 }
       },
+      "status": "open",
+      "createdAt": "2026-12-17T01:50:00.000Z",
+      "updatedAt": "2026-12-17T01:50:00.000Z"
+    }
+  ],
+  "notes": [
+    {
+      "id": "n-001",
+      "slide": 2,
+      "text": "演讲者口播备注：数据来源 2026 Q2 研报，默认不随批注发送给 AI",
+      "source": "powerpoint-note",
+      "externalId": "ppt-note-2",
       "status": "open",
       "createdAt": "2026-12-17T01:50:00.000Z",
       "updatedAt": "2026-12-17T01:50:00.000Z"

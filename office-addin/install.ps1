@@ -36,20 +36,43 @@ if (-not $SkipBuild) {
 Get-Process -Name 'ppt-review-tray' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 Start-Sleep -Milliseconds 200
 
+$version = '0.3.1.0'
 $installDir = Join-Path $env:LOCALAPPDATA 'ppt-review\office-addin'
-New-Item -ItemType Directory -Force -Path $installDir | Out-Null
+$verDir = Join-Path $installDir $version
+New-Item -ItemType Directory -Force -Path $installDir, $verDir | Out-Null
+
+# Best-effort cleanup of older unlocked DLLs / .old backups
+Get-ChildItem -Path $installDir -Filter '*.old.*' -Recurse -ErrorAction SilentlyContinue | ForEach-Object {
+  try { Remove-Item $_.FullName -Force -ErrorAction Stop } catch {}
+}
+$legacyRootDll = Join-Path $installDir 'PptReviewRibbonAddin.dll'
+if (Test-Path $legacyRootDll) {
+  try { Remove-Item $legacyRootDll -Force -ErrorAction Stop } catch {}
+}
 
 $trayDst = Join-Path $installDir 'ppt-review-tray.exe'
-$dllDst = Join-Path $installDir 'PptReviewRibbonAddin.dll'
+$dllDst = Join-Path $verDir 'PptReviewRibbonAddin.dll'
 
 Copy-Item (Join-Path $distDir 'ppt-review-tray.exe') $trayDst -Force
-Copy-Item (Join-Path $distDir 'PptReviewRibbonAddin.dll') $dllDst -Force
+
+# Lock-safe DLL deploy: if PowerPoint is currently holding the exact same version DLL, rename aside first
+if (Test-Path $dllDst) {
+  try {
+    Copy-Item (Join-Path $distDir 'PptReviewRibbonAddin.dll') $dllDst -Force -ErrorAction Stop
+  } catch {
+    $backup = "$dllDst.old.$([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())"
+    Move-Item -Path $dllDst -Destination $backup -Force
+    Copy-Item (Join-Path $distDir 'PptReviewRibbonAddin.dll') $dllDst -Force
+  }
+} else {
+  Copy-Item (Join-Path $distDir 'PptReviewRibbonAddin.dll') $dllDst -Force
+}
 
 # Zero-admin per-user HKCU COM + PowerPoint Add-in registration (correct 64/32-bit view)
 $clsid = '{D8F2A914-7B41-4E53-9C10-5E81B4A20301}'
 $progId = 'PptReview.OfficeRibbon'
 $className = 'PptReview.OfficeAddin.Connect'
-$asmName = 'PptReviewRibbonAddin, Version=0.3.0.0, Culture=neutral, PublicKeyToken=null'
+$asmName = "PptReviewRibbonAddin, Version=$version, Culture=neutral, PublicKeyToken=null"
 $codeBase = ([System.Uri]$dllDst).AbsoluteUri
 
 $regView = if ($Arch -eq 'x86') { [Microsoft.Win32.RegistryView]::Registry32 } else { [Microsoft.Win32.RegistryView]::Registry64 }
@@ -77,7 +100,10 @@ try {
   $kInproc.SetValue('RuntimeVersion', 'v4.0.30319')
   $kInproc.SetValue('CodeBase', $codeBase)
 
-  $kVer = $kInproc.CreateSubKey('0.3.0.0')
+  foreach ($oldVer in @('0.3.0.0')) {
+    try { $kInproc.DeleteSubKeyTree($oldVer, $false) } catch {}
+  }
+  $kVer = $kInproc.CreateSubKey($version)
   $kVer.SetValue('Class', $className)
   $kVer.SetValue('Assembly', $asmName)
   $kVer.SetValue('RuntimeVersion', 'v4.0.30319')
@@ -100,6 +126,9 @@ Write-Host "  Office Arch : $Arch (HKCU zero-admin registration)"
 Write-Host "  Tray Daemon : $trayDst"
 Write-Host "  Ribbon DLL  : $dllDst"
 Write-Host "  Ribbon Tab  : 开始 (TabHome) & 审阅 (TabReview) -> 分组「AI 审阅」"
+if (Get-Process -Name 'POWERPNT' -ErrorAction SilentlyContinue) {
+  Write-Host "  Note        : 检测到 PowerPoint 正在运行，已无锁部署 v$version；重启 PowerPoint 后新版菜单生效。" -ForegroundColor Yellow
+}
 
 if ($LaunchTray) {
   Start-Process -FilePath $trayDst

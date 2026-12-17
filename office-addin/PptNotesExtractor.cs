@@ -50,8 +50,14 @@ namespace PptReview.OfficeCompanion
         public int TotalComments;
         public int OpenComments;
         public int ResolvedComments;
+        public int TotalNotes;
+        public int OpenNotes;
+        public int ResolvedNotes;
         public long ElapsedMs;
-        public string AiPrompt;
+        public string AiPrompt;           // Default: comments only (never touches speaker notes!)
+        public string PromptCommentsOnly;
+        public string PromptNotesOnly;
+        public string PromptAll;
     }
 
     public static class PptNotesExtractor
@@ -663,15 +669,26 @@ namespace PptReview.OfficeCompanion
                         dynamic app = appObj;
                         try
                         {
-                            foreach (dynamic p in app.Presentations)
+                            for (int retry = 0; retry < 3; retry++)
                             {
-                                string pName = null;
-                                try { pName = (string)p.FullName; } catch { }
-                                if (!string.IsNullOrEmpty(pName) &&
-                                    string.Equals(Path.GetFullPath(pName), resolvedDeck, StringComparison.OrdinalIgnoreCase))
+                                try
                                 {
-                                    p.SaveCopyAs(tempSnap);
-                                    break;
+                                    foreach (dynamic p in app.Presentations)
+                                    {
+                                        string pName = null;
+                                        try { pName = (string)p.FullName; } catch { }
+                                        if (!string.IsNullOrEmpty(pName) &&
+                                            string.Equals(Path.GetFullPath(pName), resolvedDeck, StringComparison.OrdinalIgnoreCase))
+                                        {
+                                            p.SaveCopyAs(tempSnap);
+                                            break;
+                                        }
+                                    }
+                                    if (File.Exists(tempSnap)) break;
+                                }
+                                catch (System.Runtime.InteropServices.COMException)
+                                {
+                                    System.Threading.Thread.Sleep(200);
                                 }
                             }
                         }
@@ -847,6 +864,7 @@ namespace PptReview.OfficeCompanion
             var serializer = new JavaScriptSerializer { MaxJsonLength = 64 * 1024 * 1024 };
 
             var existingComments = new List<Dictionary<string, object>>();
+            var existingNotes = new List<Dictionary<string, object>>();
             if (File.Exists(commentsPath))
             {
                 try
@@ -866,74 +884,171 @@ namespace PptReview.OfficeCompanion
                             }
                         }
                     }
+                    object rawNotesObj;
+                    if (parsed != null && parsed.TryGetValue("notes", out rawNotesObj))
+                    {
+                        var arr = rawNotesObj as System.Collections.IEnumerable;
+                        if (arr != null)
+                        {
+                            foreach (var item in arr)
+                            {
+                                var dict = item as Dictionary<string, object>;
+                                if (dict != null) existingNotes.Add(dict);
+                            }
+                        }
+                    }
                 }
                 catch
                 {
                     existingComments.Clear();
+                    existingNotes.Clear();
                 }
             }
 
-            // Index existing synced comments by externalId, preserve all manual comments untouched!
-            var keptManual = new List<Dictionary<string, object>>();
-            var prevByExternalId = new Dictionary<string, Dictionary<string, object>>(StringComparer.Ordinal);
-            int maxIdNum = 0;
+            // Separate comments[] (manual + powerpoint-comment) vs notes[] (powerpoint-note),
+            // migrating any legacy powerpoint-note entries cleanly out of comments[]!
+            var keptManualComments = new List<Dictionary<string, object>>();
+            var prevCommentByExt = new Dictionary<string, Dictionary<string, object>>(StringComparer.Ordinal);
+            var prevNoteByExt = new Dictionary<string, Dictionary<string, object>>(StringComparer.Ordinal);
+            var keptManualNotes = new List<Dictionary<string, object>>();
+            int maxCommentIdNum = 0;
+            int maxNoteIdNum = 0;
+
+            foreach (var n in existingNotes)
+            {
+                string idStr = n.ContainsKey("id") ? Convert.ToString(n["id"]) : "";
+                var m = Regex.Match(idStr ?? "", @"^n-(\d+)$");
+                if (m.Success)
+                {
+                    int num = int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
+                    if (num > maxNoteIdNum) maxNoteIdNum = num;
+                }
+                string extId = n.ContainsKey("externalId") ? Convert.ToString(n["externalId"]) : "";
+                string src = n.ContainsKey("source") ? Convert.ToString(n["source"]) : "powerpoint-note";
+                if (src == "powerpoint-note" && !string.IsNullOrEmpty(extId))
+                {
+                    prevNoteByExt[extId] = n;
+                }
+                else
+                {
+                    keptManualNotes.Add(n);
+                }
+            }
 
             foreach (var c in existingComments)
             {
+                string src = GetStr(c, "source", "");
+                string extId = GetStr(c, "externalId", "");
+                if (src == "powerpoint-note")
+                {
+                    // Migrate legacy note out of comments[] (fallback to ppt-note-<slide> if externalId missing)
+                    string noteKey = !string.IsNullOrEmpty(extId) ? extId : ("ppt-note-" + GetInt(c, "slide", 0));
+                    if (!prevNoteByExt.ContainsKey(noteKey))
+                    {
+                        prevNoteByExt[noteKey] = c;
+                    }
+                    continue;
+                }
+
                 string idStr = c.ContainsKey("id") ? Convert.ToString(c["id"]) : "";
                 var m = Regex.Match(idStr ?? "", @"^c-(\d+)$");
                 if (m.Success)
                 {
-                    int n = int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
-                    if (n > maxIdNum) maxIdNum = n;
+                    int num = int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
+                    if (num > maxCommentIdNum) maxCommentIdNum = num;
                 }
 
-                string src = c.ContainsKey("source") ? Convert.ToString(c["source"]) : "";
-                string extId = c.ContainsKey("externalId") ? Convert.ToString(c["externalId"]) : "";
-                bool isSynced = (src == "powerpoint-comment" || src == "powerpoint-note") && !string.IsNullOrEmpty(extId);
-                if (isSynced)
+                if (src == "powerpoint-comment" && !string.IsNullOrEmpty(extId))
                 {
-                    prevByExternalId[extId] = c;
+                    prevCommentByExt[extId] = c;
                 }
                 else
                 {
-                    keptManual.Add(c);
+                    keptManualComments.Add(c);
                 }
             }
 
             string nowIso = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
-            var merged = new List<Dictionary<string, object>>(keptManual);
+            var mergedComments = new List<Dictionary<string, object>>(keptManualComments);
+            var mergedNotes = new List<Dictionary<string, object>>(keptManualNotes);
 
             foreach (var item in extracted)
             {
-                Dictionary<string, object> prev;
-                prevByExternalId.TryGetValue(item.ExternalId, out prev);
-
-                string id;
-                string createdAt;
-                string status;
-
-                if (prev != null)
+                if (item.Source == "powerpoint-note")
                 {
-                    id = Convert.ToString(prev["id"]);
-                    createdAt = prev.ContainsKey("createdAt") ? Convert.ToString(prev["createdAt"]) : item.CreatedAt;
-                    string prevText = prev.ContainsKey("text") ? Convert.ToString(prev["text"]) : "";
-                    string prevStatus = prev.ContainsKey("status") ? Convert.ToString(prev["status"]) : "open";
-                    if (item.Status == "resolved") status = "resolved";
-                    else if (prevText != item.Text) status = "open"; // Reopen if user edited text in PPT
-                    else status = prevStatus;
+                    Dictionary<string, object> prev;
+                    prevNoteByExt.TryGetValue(item.ExternalId, out prev);
+
+                    string id;
+                    string createdAt;
+                    string status;
+                    if (prev != null)
+                    {
+                        string prevId = prev.ContainsKey("id") ? Convert.ToString(prev["id"]) : "";
+                        if (Regex.IsMatch(prevId ?? "", @"^n-\d+$"))
+                        {
+                            id = prevId;
+                        }
+                        else
+                        {
+                            maxNoteIdNum++;
+                            id = "n-" + maxNoteIdNum.ToString("D3", CultureInfo.InvariantCulture);
+                        }
+                        createdAt = prev.ContainsKey("createdAt") ? Convert.ToString(prev["createdAt"]) : item.CreatedAt;
+                        string prevText = prev.ContainsKey("text") ? Convert.ToString(prev["text"]) : "";
+                        string prevStatus = prev.ContainsKey("status") ? Convert.ToString(prev["status"]) : "open";
+                        status = prevText != item.Text ? "open" : prevStatus;
+                    }
+                    else
+                    {
+                        maxNoteIdNum++;
+                        id = "n-" + maxNoteIdNum.ToString("D3", CultureInfo.InvariantCulture);
+                        createdAt = string.IsNullOrEmpty(item.CreatedAt) ? nowIso : item.CreatedAt;
+                        status = "open";
+                    }
+
+                    mergedNotes.Add(new Dictionary<string, object>
+                    {
+                        { "id", id },
+                        { "slide", item.Slide },
+                        { "text", item.Text },
+                        { "source", "powerpoint-note" },
+                        { "externalId", item.ExternalId },
+                        { "status", status },
+                        { "createdAt", createdAt },
+                        { "updatedAt", nowIso }
+                    });
+                    continue;
+                }
+
+                // Review comment (powerpoint-comment)
+                Dictionary<string, object> prevCm;
+                prevCommentByExt.TryGetValue(item.ExternalId, out prevCm);
+
+                string cid;
+                string cCreated;
+                string cStatus;
+                if (prevCm != null)
+                {
+                    cid = Convert.ToString(prevCm["id"]);
+                    cCreated = prevCm.ContainsKey("createdAt") ? Convert.ToString(prevCm["createdAt"]) : item.CreatedAt;
+                    string prevText = prevCm.ContainsKey("text") ? Convert.ToString(prevCm["text"]) : "";
+                    string prevStatus = prevCm.ContainsKey("status") ? Convert.ToString(prevCm["status"]) : "open";
+                    if (item.Status == "resolved") cStatus = "resolved";
+                    else if (prevText != item.Text) cStatus = "open";
+                    else cStatus = prevStatus;
                 }
                 else
                 {
-                    maxIdNum++;
-                    id = "c-" + maxIdNum.ToString("D3", CultureInfo.InvariantCulture);
-                    createdAt = string.IsNullOrEmpty(item.CreatedAt) ? nowIso : item.CreatedAt;
-                    status = item.Status ?? "open";
+                    maxCommentIdNum++;
+                    cid = "c-" + maxCommentIdNum.ToString("D3", CultureInfo.InvariantCulture);
+                    cCreated = string.IsNullOrEmpty(item.CreatedAt) ? nowIso : item.CreatedAt;
+                    cStatus = item.Status ?? "open";
                 }
 
                 var entry = new Dictionary<string, object>
                 {
-                    { "id", id },
+                    { "id", cid },
                     { "slide", item.Slide },
                     { "kind", item.Kind }
                 };
@@ -953,24 +1068,27 @@ namespace PptReview.OfficeCompanion
                 entry["source"] = item.Source;
                 if (!string.IsNullOrEmpty(item.Author)) entry["author"] = item.Author;
                 entry["externalId"] = item.ExternalId;
-                entry["status"] = status;
-                entry["createdAt"] = createdAt;
+                entry["status"] = cStatus;
+                entry["createdAt"] = cCreated;
                 entry["updatedAt"] = nowIso;
 
-                merged.Add(entry);
+                mergedComments.Add(entry);
             }
 
-            // Sort cleanly by slide then ID
-            merged.Sort((a, b) =>
+            Comparison<Dictionary<string, object>> bySlideThenId = (a, b) =>
             {
-                int sa = Convert.ToInt32(a["slide"], CultureInfo.InvariantCulture);
-                int sb = Convert.ToInt32(b["slide"], CultureInfo.InvariantCulture);
+                int sa = GetInt(a, "slide", 0);
+                int sb = GetInt(b, "slide", 0);
                 if (sa != sb) return sa.CompareTo(sb);
-                return string.CompareOrdinal(Convert.ToString(a["id"]), Convert.ToString(b["id"]));
-            });
+                return string.CompareOrdinal(GetStr(a, "id", ""), GetStr(b, "id", ""));
+            };
+            mergedComments.Sort(bySlideThenId);
+            mergedNotes.Sort(bySlideThenId);
 
-            int openCount = merged.Count(c => Convert.ToString(c["status"]) != "resolved");
-            int resolvedCount = merged.Count - openCount;
+            int openComments = mergedComments.Count(c => GetStr(c, "status", "open") != "resolved");
+            int resolvedComments = mergedComments.Count - openComments;
+            int openNotes = mergedNotes.Count(n => GetStr(n, "status", "open") != "resolved");
+            int resolvedNotes = mergedNotes.Count - openNotes;
 
             var docObj = new Dictionary<string, object>
             {
@@ -991,16 +1109,25 @@ namespace PptReview.OfficeCompanion
                 { "updatedAt", nowIso },
                 { "summary", new Dictionary<string, object>
                     {
-                        { "total", merged.Count },
-                        { "open", openCount },
-                        { "resolved", resolvedCount }
+                        { "total", mergedComments.Count },
+                        { "open", openComments },
+                        { "resolved", resolvedComments }
                     }
                 },
-                { "comments", merged }
+                { "notesSummary", new Dictionary<string, object>
+                    {
+                        { "total", mergedNotes.Count },
+                        { "open", openNotes },
+                        { "resolved", resolvedNotes }
+                    }
+                },
+                { "comments", mergedComments },
+                { "notes", mergedNotes }
             };
 
-            // Write pretty UTF-8 JSON atomically (avoiding Windows lock races)
-            string jsonOut = FormatPrettyJson(serializer.Serialize(docObj)) + "\n";
+            // Write clean pretty UTF-8 JSON atomically (unescaping JavaScriptSerializer's HTML escapes like \u0026 -> &)
+            string rawSerialized = UnescapeHtmlJson(serializer.Serialize(docObj));
+            string jsonOut = FormatPrettyJson(rawSerialized) + "\n";
             string tmpPath = commentsPath + ".tmp-" + System.Diagnostics.Process.GetCurrentProcess().Id + "-" + Environment.TickCount;
             File.WriteAllText(tmpPath, jsonOut, new UTF8Encoding(false));
             try
@@ -1020,7 +1147,9 @@ namespace PptReview.OfficeCompanion
                 try { if (File.Exists(tmpPath)) File.Delete(tmpPath); } catch { }
             }
 
-            string prompt = BuildAiPrompt(resolvedDeck, commentsPath, merged);
+            string promptComments = BuildAiPrompt(resolvedDeck, commentsPath, mergedComments, mergedNotes, "comments");
+            string promptNotes = BuildAiPrompt(resolvedDeck, commentsPath, mergedComments, mergedNotes, "notes");
+            string promptAll = BuildAiPrompt(resolvedDeck, commentsPath, mergedComments, mergedNotes, "all");
             sw.Stop();
 
             return new SyncSummary
@@ -1030,72 +1159,148 @@ namespace PptReview.OfficeCompanion
                 SlideCount = slideCount,
                 CommentCount = commentCount,
                 NoteCount = noteCount,
-                TotalComments = merged.Count,
-                OpenComments = openCount,
-                ResolvedComments = resolvedCount,
+                TotalComments = mergedComments.Count,
+                OpenComments = openComments,
+                ResolvedComments = resolvedComments,
+                TotalNotes = mergedNotes.Count,
+                OpenNotes = openNotes,
+                ResolvedNotes = resolvedNotes,
                 ElapsedMs = sw.ElapsedMilliseconds,
-                AiPrompt = prompt
+                AiPrompt = promptComments,
+                PromptCommentsOnly = promptComments,
+                PromptNotesOnly = promptNotes,
+                PromptAll = promptAll
             };
         }
 
-        public static string BuildAiPrompt(string deckPath, string commentsPath, List<Dictionary<string, object>> comments)
+        private static string GetStr(Dictionary<string, object> dict, string key, string fallback = "")
         {
-            var pending = comments.Where(c => Convert.ToString(c["status"]) != "resolved").ToList();
+            object val;
+            if (dict != null && dict.TryGetValue(key, out val) && val != null)
+            {
+                return Convert.ToString(val, CultureInfo.InvariantCulture) ?? fallback;
+            }
+            return fallback;
+        }
+
+        private static int GetInt(Dictionary<string, object> dict, string key, int fallback = 0)
+        {
+            object val;
+            if (dict != null && dict.TryGetValue(key, out val) && val != null)
+            {
+                try { return Convert.ToInt32(val, CultureInfo.InvariantCulture); } catch { }
+            }
+            return fallback;
+        }
+
+        private static string UnescapeHtmlJson(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return s;
+            return s
+                .Replace("\\u0026", "&")
+                .Replace("\\u003c", "<")
+                .Replace("\\u003e", ">")
+                .Replace("\\u0027", "'");
+        }
+
+        public static string BuildAiPrompt(
+            string deckPath,
+            string commentsPath,
+            List<Dictionary<string, object>> comments,
+            List<Dictionary<string, object>> notes,
+            string scope = "comments")
+        {
+            string normScope = (scope == "notes" || scope == "all") ? scope : "comments";
+            var pendingComments = normScope == "notes"
+                ? new List<Dictionary<string, object>>()
+                : comments.Where(c => GetStr(c, "status", "open") != "resolved").ToList();
+            var pendingNotes = normScope == "comments"
+                ? new List<Dictionary<string, object>>()
+                : notes.Where(n => GetStr(n, "status", "open") != "resolved").ToList();
+
+            int totalSelected = pendingComments.Count + pendingNotes.Count;
+            string scopeLabel = normScope == "notes"
+                ? "演讲者备注"
+                : normScope == "all"
+                    ? "审阅批注与演讲者备注"
+                    : "审阅批注（仅改批注，保留各页演讲者备注不动）";
+
             var sb = new StringBuilder();
-            sb.AppendLine("请根据以下 PPT 审阅批注修改幻灯片：");
+            sb.AppendLine("请根据以下 PPT " + scopeLabel + "修改幻灯片：");
             sb.AppendLine("- PPT 文件：" + deckPath);
             sb.AppendLine("- 批注 JSON：" + commentsPath);
-            sb.AppendLine("- 共 " + pending.Count + " 条待处理批注：");
+            sb.AppendLine("- 范围：" + scopeLabel + " · 共 " + totalSelected + " 条待处理");
             sb.AppendLine();
 
-            if (pending.Count == 0)
+            if (totalSelected == 0)
             {
-                sb.AppendLine("（当前没有待处理批注）");
+                sb.AppendLine("（当前筛选范围内没有待处理条目）");
             }
             else
             {
-                foreach (var c in pending)
+                if (pendingComments.Count > 0)
                 {
-                    string id = Convert.ToString(c["id"]);
-                    int slide = Convert.ToInt32(c["slide"], CultureInfo.InvariantCulture);
-                    string cat = Convert.ToString(c["category"]);
-                    string kind = Convert.ToString(c["kind"]);
-                    string src = c.ContainsKey("source") ? Convert.ToString(c["source"]) : "";
-                    string srcTag = src == "powerpoint-comment" ? " [PPT批注]" : src == "powerpoint-note" ? " [PPT备注]" : "";
+                    if (normScope == "all") sb.AppendLine("### 审阅批注（" + pendingComments.Count + " 条）");
+                    foreach (var c in pendingComments)
+                    {
+                        string id = GetStr(c, "id", "c-000");
+                        int slide = GetInt(c, "slide", 1);
+                        string cat = GetStr(c, "category", "其他");
+                        string kind = GetStr(c, "kind", GetStr(c, "type", "slide"));
+                        string src = GetStr(c, "source", "");
+                        string srcTag = src == "powerpoint-comment" ? " [PPT批注]" : "";
 
-                    string loc = "整页";
-                    if (kind == "box" && c.ContainsKey("x") && c.ContainsKey("y"))
-                    {
-                        loc = string.Format(CultureInfo.InvariantCulture, "区域 ({0}%, {1}%, 宽 {2}%, 高 {3}%)",
-                            c["x"], c["y"], c.ContainsKey("w") ? c["w"] : 0, c.ContainsKey("h") ? c["h"] : 0);
-                    }
-                    else if (kind == "pin" && c.ContainsKey("x") && c.ContainsKey("y"))
-                    {
-                        loc = string.Format(CultureInfo.InvariantCulture, "坐标 ({0}%, {1}%)", c["x"], c["y"]);
-                    }
-
-                    string targetInfo = "";
-                    if (c.ContainsKey("target"))
-                    {
-                        var t = c["target"] as Dictionary<string, object>;
-                        if (t != null)
+                        string loc = "整页";
+                        if (kind == "box" && c.ContainsKey("x") && c.ContainsKey("y"))
                         {
-                            string sName = t.ContainsKey("shapeName") ? Convert.ToString(t["shapeName"]) : "";
-                            string snip = t.ContainsKey("textSnippet") ? Convert.ToString(t["textSnippet"]) : "";
-                            if (!string.IsNullOrEmpty(sName))
+                            loc = string.Format(CultureInfo.InvariantCulture, "区域 ({0}%, {1}%, 宽 {2}%, 高 {3}%)",
+                                c["x"], c["y"], c.ContainsKey("w") ? c["w"] : 0, c.ContainsKey("h") ? c["h"] : 0);
+                        }
+                        else if ((kind == "pin" || kind == "point") && c.ContainsKey("x") && c.ContainsKey("y"))
+                        {
+                            loc = string.Format(CultureInfo.InvariantCulture, "坐标 ({0}%, {1}%)", c["x"], c["y"]);
+                        }
+
+                        string targetInfo = "";
+                        if (c.ContainsKey("target"))
+                        {
+                            var t = c["target"] as Dictionary<string, object>;
+                            if (t != null)
                             {
-                                targetInfo = " | 命中元素: " + sName + (string.IsNullOrEmpty(snip) ? "" : "「" + snip + "」");
+                                string sName = GetStr(t, "shapeName", "");
+                                string snip = GetStr(t, "textSnippet", "");
+                                if (!string.IsNullOrEmpty(sName))
+                                {
+                                    targetInfo = " | 命中元素: " + sName + (string.IsNullOrEmpty(snip) ? "" : "「" + snip + "」");
+                                }
                             }
                         }
-                    }
 
-                    string text = Convert.ToString(c["text"]);
-                    sb.AppendFormat("- [{0}] 第 {1} 页 [{2}]{3} {4}{5}：{6}\n", id, slide, cat, srcTag, loc, targetInfo, text);
+                        string text = GetStr(c, "text", "");
+                        sb.AppendFormat("- [{0}] 第 {1} 页 [{2}]{3} {4}{5}：{6}\n", id, slide, cat, srcTag, loc, targetInfo, text);
+                    }
+                }
+
+                if (pendingNotes.Count > 0)
+                {
+                    if (pendingComments.Count > 0) sb.AppendLine();
+                    if (normScope == "all") sb.AppendLine("### 演讲者备注（" + pendingNotes.Count + " 条）");
+                    foreach (var n in pendingNotes)
+                    {
+                        string id = GetStr(n, "id", "n-000");
+                        int slide = GetInt(n, "slide", 1);
+                        string text = GetStr(n, "text", "");
+                        sb.AppendFormat("- [{0}] 第 {1} 页 [演讲者备注]：{2}\n", id, slide, text);
+                    }
                 }
             }
 
             sb.AppendLine();
-            sb.Append("修改完成后，请保存 PPT，并将对应批注在 JSON 中标记为 `\"status\": \"resolved\"`（或调用 MCP 工具 `ppt_review_resolve`）。");
+            if (normScope == "comments")
+            {
+                sb.AppendLine("注意：本次仅处理以上「审阅批注」，请勿改动各页原有的演讲者备注（Notes）。");
+            }
+            sb.Append("修改完成后，请保存 PPT，并将对应条目在 JSON 中标记为 `\"status\": \"resolved\"`（或调用 MCP 工具 `ppt_review_resolve`）。");
             return sb.ToString();
         }
 

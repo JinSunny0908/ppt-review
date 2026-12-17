@@ -31,6 +31,7 @@
     compareSplit: 50,
     prevSnapshot: null,
     scope: 'current',
+    aiScope: 'comments',
     selectedCommentId: null,
     editingCommentId: null,
     stale: false,
@@ -59,6 +60,7 @@
     jsonPathLabel: $('json-path-label'),
     btnCopyJsonPath: $('btn-copy-json-path'),
     btnRevealJson: $('btn-reveal-json'),
+    aiScopeSelect: $('ai-scope-select'),
     btnCopyAi: $('btn-copy-ai'),
     aiOpenBadge: $('ai-open-badge'),
     emptyState: $('empty-state'),
@@ -97,12 +99,15 @@
     btnComposerClose: $('btn-composer-close'),
     btnComposerCancel: $('btn-composer-cancel'),
     categoryChips: $('category-chips'),
+    quickPhrases: $('quick-phrases'),
     composerText: $('composer-text'),
     filmstrip: $('filmstrip'),
     tabCurrent: $('tab-current'),
     tabAll: $('tab-all'),
+    tabNotes: $('tab-notes'),
     countCurrent: $('count-current'),
     countAll: $('count-all'),
+    countNotes: $('count-notes'),
     btnClearResolved: $('btn-clear-resolved'),
     commentsList: $('comments-list'),
     toast: $('toast')
@@ -349,6 +354,21 @@
     }
   }
 
+  function getSelectedAiScopeCount() {
+    if (!state.deck || !state.deck.commentsDoc) return 0
+    const doc = state.deck.commentsDoc
+    const openComments = doc.summary ? doc.summary.open : 0
+    const openNotes = doc.notesSummary
+      ? doc.notesSummary.open
+      : (doc.notes || []).filter((n) => n.status !== 'resolved').length
+    if (state.aiScope === 'current') {
+      return (doc.comments || []).filter((c) => c.slide === state.currentSlide && c.status !== 'resolved').length
+    }
+    if (state.aiScope === 'notes') return openNotes
+    if (state.aiScope === 'all') return openComments + openNotes
+    return openComments
+  }
+
   function renderHeaderMeta() {
     if (!state.deck) {
       el.jsonBar.hidden = true
@@ -361,8 +381,7 @@
     el.jsonBar.hidden = false
     el.jsonPathLabel.textContent = state.deck.commentsPath
     el.jsonPathLabel.title = state.deck.commentsPath
-    const openCount = state.deck.commentsDoc.summary.open
-    el.aiOpenBadge.textContent = String(openCount)
+    el.aiOpenBadge.textContent = String(getSelectedAiScopeCount())
   }
 
   function renderSlideNav() {
@@ -588,29 +607,128 @@
     }
   }
 
+  function getMergedDisplayNotes() {
+    if (!state.deck) return []
+    const synced = Array.isArray(state.deck.commentsDoc.notes) ? state.deck.commentsDoc.notes : []
+    const syncedSlides = new Set(synced.map((n) => n.slide))
+    const fallback = (state.deck.slides || [])
+      .filter((s) => s.notes && s.notes.trim() && !syncedSlides.has(s.index))
+      .map((s) => ({
+        id: `slide-note-${s.index}`,
+        slide: s.index,
+        text: s.notes.trim(),
+        source: 'rendered-note',
+        status: 'open',
+        readOnly: true
+      }))
+    return [...synced, ...fallback].sort((a, b) => a.slide - b.slide || String(a.id).localeCompare(String(b.id)))
+  }
+
   function renderCommentsList() {
     if (!state.deck) return
-    const all = state.deck.commentsDoc.comments
+    const all = state.deck.commentsDoc.comments || []
     const current = all.filter((c) => c.slide === state.currentSlide)
+    const allNotes = getMergedDisplayNotes()
     el.countCurrent.textContent = String(current.length)
     el.countAll.textContent = String(all.length)
+    if (el.countNotes) el.countNotes.textContent = String(allNotes.length)
 
     const resolvedCount = all.filter((c) => c.status === 'resolved').length
-    el.btnClearResolved.hidden = resolvedCount === 0
+    el.btnClearResolved.hidden = state.scope === 'notes' || resolvedCount === 0
     el.btnClearResolved.textContent = `清理已解决 (${resolvedCount})`
+
+    el.commentsList.innerHTML = ''
+
+    if (state.scope === 'notes') {
+      const visibleNotes = allNotes.filter((n) => state.showResolved || n.status !== 'resolved')
+      if (visibleNotes.length === 0) {
+        const empty = document.createElement('div')
+        empty.className = 'comments-empty'
+        empty.textContent = '当前演示文稿暂无演讲者备注（演讲者备注与审阅批注已完全分离，默认不会混入 AI 改稿指令）'
+        el.commentsList.appendChild(empty)
+        return
+      }
+      for (const n of visibleNotes) {
+        const card = document.createElement('div')
+        card.className = `comment-card${n.status === 'resolved' ? ' resolved' : ''}${n.slide === state.currentSlide ? ' active' : ''}`
+        const head = document.createElement('div')
+        head.className = 'comment-card-head'
+        const num = document.createElement('span')
+        num.className = 'comment-num'
+        num.textContent = n.status === 'resolved' ? '✓' : '注'
+        head.appendChild(num)
+
+        const slideTag = document.createElement('span')
+        slideTag.className = 'tag'
+        slideTag.textContent = `P${n.slide}`
+        head.appendChild(slideTag)
+
+        const srcTag = document.createElement('span')
+        srcTag.className = 'tag tag-source-note'
+        srcTag.textContent = n.readOnly ? '幻灯片原备注' : 'PPT备注'
+        head.appendChild(srcTag)
+
+        if (!n.readOnly) {
+          const idSpan = document.createElement('span')
+          idSpan.className = 'comment-id'
+          idSpan.textContent = n.id
+          head.appendChild(idSpan)
+        }
+        card.appendChild(head)
+
+        const body = document.createElement('div')
+        body.className = 'comment-body'
+        body.textContent = n.text
+        card.appendChild(body)
+
+        const actions = document.createElement('div')
+        actions.className = 'comment-actions'
+
+        if (!n.readOnly) {
+          const btnToggle = document.createElement('button')
+          btnToggle.type = 'button'
+          btnToggle.className = 'btn btn-xs btn-ghost'
+          btnToggle.textContent = n.status === 'resolved' ? '重新打开' : '标记已解决'
+          btnToggle.addEventListener('click', (e) => {
+            e.stopPropagation()
+            void toggleCommentStatus(n)
+          })
+          actions.appendChild(btnToggle)
+        }
+
+        const btnCopy = document.createElement('button')
+        btnCopy.type = 'button'
+        btnCopy.className = 'btn btn-xs btn-ghost'
+        btnCopy.textContent = '复制'
+        btnCopy.addEventListener('click', async (e) => {
+          e.stopPropagation()
+          const ok = await copyText(n.text)
+          showToast(ok ? `已复制第 ${n.slide} 页备注` : '复制失败')
+        })
+        actions.appendChild(btnCopy)
+        card.appendChild(actions)
+
+        card.addEventListener('click', () => {
+          if (n.slide !== state.currentSlide) {
+            void goToSlide(n.slide)
+          }
+        })
+        el.commentsList.appendChild(card)
+      }
+      return
+    }
 
     const list = (state.scope === 'current' ? current : [...all].sort((a, b) => a.slide - b.slide)).filter(
       (c) => state.showResolved || c.status !== 'resolved'
     )
 
-    el.commentsList.innerHTML = ''
     if (list.length === 0) {
       const empty = document.createElement('div')
       empty.className = 'comments-empty'
       empty.textContent =
         state.scope === 'current'
-          ? '本页还没有批注 —— 直接在上方幻灯片画面上单击打点或拖动框选即可添加'
-          : '当前演示文稿暂无批注'
+          ? '本页还没有审阅批注 —— 直接在上方幻灯片画面上单击打点或拖动框选即可添加'
+          : '当前演示文稿暂无审阅批注'
       el.commentsList.appendChild(empty)
       return
     }
@@ -980,8 +1098,10 @@
     for (const card of el.filmstrip.querySelectorAll('.thumb-card')) {
       card.classList.toggle('active', Number(card.dataset.slide) === clamped)
     }
+    renderHeaderMeta()
     renderCommentsList()
     await loadSlideContent(clamped)
+    if (state.currentSlide !== clamped) return
     renderCompareOverlay()
     prefetchAdjacentSlides(clamped)
     const activeThumb = el.filmstrip.querySelector('.thumb-card.active')
@@ -1331,15 +1451,34 @@
     await bridge.request('deck.reveal', { targetPath: target })
   })
 
+  if (el.aiScopeSelect) {
+    el.aiScopeSelect.addEventListener('change', () => {
+      state.aiScope = el.aiScopeSelect.value || 'comments'
+      renderHeaderMeta()
+    })
+  }
+
   el.btnCopyAi.addEventListener('click', async () => {
     if (!state.deck) return
     try {
-      const res = await bridge.request('comments.aiPrompt', {
+      const req = {
         deckPath: state.deck.deckPath,
-        includeResolved: false
-      })
+        includeResolved: false,
+        scope: state.aiScope === 'current' ? 'comments' : state.aiScope,
+        ...(state.aiScope === 'current' ? { slide: state.currentSlide } : {})
+      }
+      const res = await bridge.request('comments.aiPrompt', req)
       const ok = await copyText(res.prompt)
-      showToast(ok ? `已复制 AI 修改指令（含 ${res.openCount} 条待处理批注）` : '复制失败', 2800)
+      const label =
+        state.aiScope === 'current'
+          ? `第 ${state.currentSlide} 页批注`
+          : state.aiScope === 'notes'
+            ? '演讲者备注'
+            : state.aiScope === 'all'
+              ? '批注 + 备注'
+              : '审阅批注（不含备注）'
+      const cnt = typeof res.selectedCount === 'number' ? res.selectedCount : res.openCount
+      showToast(ok ? `已复制给 AI：${label}（${cnt} 条）` : '复制失败', 2800)
     } catch (err) {
       showToast(`生成指令失败：${err.message || err}`, 3000)
     }
@@ -1584,6 +1723,26 @@
     }
   })
 
+  if (el.quickPhrases) {
+    el.quickPhrases.addEventListener('click', (e) => {
+      const btn = e.target.closest('.quick-chip')
+      if (!btn) return
+      const cat = btn.dataset.cat
+      const phrase = btn.dataset.phrase || ''
+      if (cat) {
+        state.category = cat
+        for (const c of el.categoryChips.querySelectorAll('.chip')) {
+          c.classList.toggle('active', c.dataset.cat === cat)
+        }
+      }
+      if (phrase) {
+        el.composerText.value = phrase
+        el.composerText.focus()
+        el.composerText.setSelectionRange(phrase.length, phrase.length)
+      }
+    })
+  }
+
   el.composer.addEventListener('submit', submitDraft)
   el.btnComposerClose.addEventListener('click', closeComposer)
   el.btnComposerCancel.addEventListener('click', closeComposer)
@@ -1598,19 +1757,19 @@
     }
   })
 
-  el.tabCurrent.addEventListener('click', () => {
-    state.scope = 'current'
-    el.tabCurrent.classList.add('active')
-    el.tabAll.classList.remove('active')
+  function setListScope(nextScope) {
+    state.scope = nextScope
+    el.tabCurrent.classList.toggle('active', nextScope === 'current')
+    el.tabAll.classList.toggle('active', nextScope === 'all')
+    if (el.tabNotes) el.tabNotes.classList.toggle('active', nextScope === 'notes')
     renderCommentsList()
-  })
+  }
 
-  el.tabAll.addEventListener('click', () => {
-    state.scope = 'all'
-    el.tabAll.classList.add('active')
-    el.tabCurrent.classList.remove('active')
-    renderCommentsList()
-  })
+  el.tabCurrent.addEventListener('click', () => setListScope('current'))
+  el.tabAll.addEventListener('click', () => setListScope('all'))
+  if (el.tabNotes) {
+    el.tabNotes.addEventListener('click', () => setListScope('notes'))
+  }
 
   el.btnClearResolved.addEventListener('click', async () => {
     if (!state.deck) return

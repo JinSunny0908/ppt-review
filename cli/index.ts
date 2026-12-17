@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { ensureDeckRendered, resolveOfficeCliInfo } from '../core/renderer.ts'
 import { PptReviewService, createFileStorageAdapter } from '../core/service.ts'
 import { buildAiPrompt, getCommentsPath, readCommentsDoc, setCommentsStatusInDoc } from '../core/store.ts'
-import type { RenderEnginePreference } from '../core/types.ts'
+import type { PromptScope, RenderEnginePreference } from '../core/types.ts'
 
 const CLI_DIR = path.dirname(fileURLToPath(import.meta.url))
 const ROOT_DIR = path.resolve(CLI_DIR, '..')
@@ -20,9 +20,9 @@ function printHelp(): void {
 用法:
   ppt-review [open] [file.pptx] [--engine officecli|powerpoint-com] [--width 1180] [--height 780]
   ppt-review render <file.pptx> [--engine officecli|powerpoint-com] [--force] [--json]
-  ppt-review comments <file.pptx> [--status open|resolved|all] [--slide <n>] [--json]
+  ppt-review comments <file.pptx> [--scope comments|notes|all] [--status open|resolved|all] [--slide <n>] [--json]
   ppt-review resolve <file.pptx> <id1> [id2...] [--reopen] [--json]
-  ppt-review prompt <file.pptx> [--all]
+  ppt-review prompt <file.pptx> [--scope comments|notes|all] [--slide <n>] [--all]
   ppt-review doctor [--json]
   ppt-review mcp
 
@@ -193,19 +193,32 @@ async function cmdRender(args: string[]): Promise<void> {
 }
 
 function cmdComments(args: string[]): void {
-  const pos = positionalArgs(args, new Set(['--status', '--slide']))
+  const pos = positionalArgs(args, new Set(['--status', '--slide', '--scope']))
   if (!pos[0]) throw new Error('请指定 .pptx 文件路径')
   const deckPath = path.resolve(pos[0])
   const status = getFlag(args, '--status') || 'open'
+  const rawScope = getFlag(args, '--scope') || 'comments'
+  const scope: PromptScope = rawScope === 'notes' || rawScope === 'all' ? rawScope : 'comments'
   const slideFilter = getFlag(args, '--slide') ? Number(getFlag(args, '--slide')) : null
   const asJson = hasFlag(args, '--json')
 
   const doc = readCommentsDoc(deckPath)
-  const filtered = doc.comments.filter((c) => {
-    if (status !== 'all' && c.status !== status) return false
-    if (slideFilter && c.slide !== slideFilter) return false
-    return true
-  })
+  const filteredComments =
+    scope === 'notes'
+      ? []
+      : doc.comments.filter((c) => {
+          if (status !== 'all' && c.status !== status) return false
+          if (slideFilter && c.slide !== slideFilter) return false
+          return true
+        })
+  const filteredNotes =
+    scope === 'comments'
+      ? []
+      : (doc.notes || []).filter((n) => {
+          if (status !== 'all' && n.status !== status) return false
+          if (slideFilter && n.slide !== slideFilter) return false
+          return true
+        })
 
   if (asJson) {
     console.log(
@@ -213,8 +226,11 @@ function cmdComments(args: string[]): void {
         {
           deckPath: doc.deckPath,
           commentsPath: doc.commentsPath,
+          scope,
           summary: doc.summary,
-          comments: filtered
+          notesSummary: doc.notesSummary,
+          comments: filteredComments,
+          notes: filteredNotes
         },
         null,
         2
@@ -224,14 +240,19 @@ function cmdComments(args: string[]): void {
   }
 
   console.log(`PPT: ${doc.deckPath}`)
-  console.log(`JSON: ${doc.commentsPath} (待处理 ${doc.summary.open} / 已解决 ${doc.summary.resolved})`)
-  if (filtered.length === 0) {
-    console.log('（无匹配批注）')
+  console.log(
+    `JSON: ${doc.commentsPath} (审阅批注: 待处理 ${doc.summary.open}/已解决 ${doc.summary.resolved} | 演讲者备注: 待处理 ${doc.notesSummary.open}/已解决 ${doc.notesSummary.resolved})`
+  )
+  if (filteredComments.length === 0 && filteredNotes.length === 0) {
+    console.log('（无匹配条目）')
     return
   }
-  for (const c of filtered) {
+  for (const c of filteredComments) {
     const target = c.target ? ` | ${c.target.shapeName}` : ''
     console.log(`- [${c.id}] P${c.slide} [${c.category}] (${c.status})${target}: ${c.text}`)
+  }
+  for (const n of filteredNotes) {
+    console.log(`- [${n.id}] P${n.slide} [演讲者备注] (${n.status}): ${n.text}`)
   }
 }
 
@@ -264,11 +285,18 @@ function cmdResolve(args: string[]): void {
 }
 
 function cmdPrompt(args: string[]): void {
-  const pos = positionalArgs(args, new Set())
+  const pos = positionalArgs(args, new Set(['--scope', '--slide']))
   if (!pos[0]) throw new Error('请指定 .pptx 文件路径')
   const deckPath = path.resolve(pos[0])
+  const rawScope = getFlag(args, '--scope') || 'comments'
+  const scope: PromptScope = rawScope === 'notes' || rawScope === 'all' ? rawScope : 'comments'
+  const slideFilter = getFlag(args, '--slide') ? Number(getFlag(args, '--slide')) : null
   const doc = readCommentsDoc(deckPath)
-  const { prompt } = buildAiPrompt(doc, hasFlag(args, '--all'))
+  const { prompt } = buildAiPrompt(doc, {
+    includeResolved: hasFlag(args, '--all'),
+    scope,
+    slide: slideFilter
+  })
   console.log(prompt)
 }
 

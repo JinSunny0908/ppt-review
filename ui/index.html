@@ -75,7 +75,13 @@
           <div class="json-actions">
             <button id="btn-copy-json-path" class="btn btn-xs btn-ghost" title="复制批注 JSON 绝对路径">复制路径</button>
             <button id="btn-reveal-json" class="btn btn-xs btn-ghost" title="在资源管理器中定位">定位</button>
-            <button id="btn-copy-ai" class="btn btn-xs btn-primary" title="复制给 AI 的完整修改指令（含 PPT 路径、JSON 路径与全部待处理批注）">
+            <select id="ai-scope-select" class="select select-scope" title="选择复制给 AI 的范围（默认仅复制审阅批注，不改演讲者备注）" aria-label="选择复制给 AI 的范围">
+              <option value="comments">仅批注</option>
+              <option value="current">本页批注</option>
+              <option value="notes">仅备注</option>
+              <option value="all">批注+备注</option>
+            </select>
+            <button id="btn-copy-ai" class="btn btn-xs btn-primary" title="按所选范围复制给 AI 的完整修改指令">
               复制给 AI <span id="ai-open-badge" class="pill-count">0</span>
             </button>
           </div>
@@ -194,6 +200,13 @@
                 <button type="button" class="chip" data-cat="删减">删减</button>
                 <button type="button" class="chip" data-cat="其他">其他</button>
               </div>
+              <div id="quick-phrases" class="quick-phrases" aria-label="快捷批注短语">
+                <span class="quick-label">快捷：</span>
+                <button type="button" class="quick-chip" data-cat="删减" data-phrase="删掉">删掉</button>
+                <button type="button" class="quick-chip" data-cat="文案" data-phrase="文案太长，请精简提炼重点">精简文案</button>
+                <button type="button" class="quick-chip" data-cat="排版" data-phrase="这部分排版可以更精细对齐一些">优化排版</button>
+                <button type="button" class="quick-chip" data-cat="视觉" data-phrase="把核心差异用不同颜色强化出来，让人一眼明了">强化配色</button>
+              </div>
               <textarea
                 id="composer-text"
                 class="textarea"
@@ -213,10 +226,13 @@
               <div class="comments-header">
                 <div class="tabs">
                   <button id="tab-current" class="tab active" data-scope="current">
-                    本页批注 <span id="count-current" class="tab-badge">0</span>
+                    本页 <span id="count-current" class="tab-badge">0</span>
                   </button>
                   <button id="tab-all" class="tab" data-scope="all">
-                    全部批注 <span id="count-all" class="tab-badge">0</span>
+                    批注 <span id="count-all" class="tab-badge">0</span>
+                  </button>
+                  <button id="tab-notes" class="tab" data-scope="notes" title="演讲者备注（与审阅批注分离，默认不混入改稿指令）">
+                    备注 <span id="count-notes" class="tab-badge">0</span>
                   </button>
                 </div>
                 <button id="btn-clear-resolved" class="btn btn-xs btn-ghost" hidden>清理已解决</button>

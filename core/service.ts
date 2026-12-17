@@ -31,6 +31,7 @@ import type {
   DeckDiscoveryItem,
   OpenDeckResult,
   PptCommentsDocument,
+  PromptScope,
   RenderEnginePreference,
   SlideImageResult,
   WorkspaceDecksResult
@@ -496,9 +497,17 @@ export class PptReviewService {
     return { commentsDoc: doc, removed }
   }
 
-  getAiPrompt(input: { deckPath: string; includeResolved?: boolean }): {
+  getAiPrompt(input: {
+    deckPath: string
+    includeResolved?: boolean
+    scope?: PromptScope
+    slide?: number | null
+  }): {
     prompt: string
     openCount: number
+    commentOpenCount: number
+    noteOpenCount: number
+    selectedCount: number
     commentsPath: string
   } {
     const deckPath = path.resolve(input.deckPath)
@@ -508,8 +517,13 @@ export class PptReviewService {
       entry?.cache.slides.length || 1,
       entry?.cache.slideSize || { width: 1280, height: 720, aspectRatio: '16:9' }
     )
-    const { prompt, openCount } = buildAiPrompt(current, Boolean(input.includeResolved))
-    return { prompt, openCount, commentsPath: current.commentsPath }
+    const scope: PromptScope = input.scope === 'notes' || input.scope === 'all' ? input.scope : 'comments'
+    const res = buildAiPrompt(current, {
+      includeResolved: Boolean(input.includeResolved),
+      scope,
+      slide: typeof input.slide === 'number' ? input.slide : null
+    })
+    return { ...res, commentsPath: current.commentsPath }
   }
 
   reveal(targetPath: string): { ok: boolean } {
